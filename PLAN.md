@@ -15,7 +15,7 @@ Replace OpenSprinkler on **hobbes** (Raspberry Pi 3 Model B Plus Rev 1.4) with a
 ## Open questions (answer before Phase 2)
 
 1. **Relay board:** ~~OSPi or generic?~~ **Generic 8-channel opto-isolated relay board wired directly to GPIO** (see below). High-trigger; pin map below. ✅
-2. **Touchscreen:** Which model? The official 7" DSI, an HDMI panel with USB touch, or an SPI panel? (None fitted yet.)
+2. **Touchscreen:** **ROADOM 10.1" IPS, 1024×600, HDMI** (ordered 2026-12-10, not yet arrived). ✅ See *Touchscreen* below.
 3. **RTC:** ~~Fitted?~~ **No.** Decide whether to add one (e.g. DS3231 on I²C) or rely on NTP after power loss.
 
 ## Hardware findings
@@ -55,6 +55,16 @@ gpio=6,7,12,13,19,20,21=op,dl
 ```
 
 GPIO 6 and 7 have a **pull-up** at power-on (BCM 0–8 do), so they're weakly high until `config.txt` takes effect. The pull-up current (~60 µA) is almost certainly too weak to switch the optocouplers, but confirm during Phase 2 by power-cycling and watching the relay LEDs.
+
+### Touchscreen
+
+ROADOM 10.1" IPS, 1024×600, HDMI video + USB touch ([Amazon B09XDK2FRR](https://www.amazon.com/dp/B09XDK2FRR)). Doesn't use the GPIO header, so no conflict with the relay wiring.
+
+Expected (confirm when it arrives):
+- **Video:** HDMI → `vc4-kms-v3d` DRM driver. If the screen's EDID is wrong, force 1024×600 with `hdmi_cvt` / a `video=` kernel argument.
+- **Touch:** USB HID → kernel `usbhid` + `hid-multitouch`, shows up as `/dev/input/eventN`. Run `lsusb` and `evtest` on arrival to get the controller ID and confirm.
+- **Power:** a 10.1" backlight can draw more than the Pi 3B+'s USB ports comfortably supply. Power the screen from its own 5 V supply if the Pi shows under-voltage warnings or the screen flickers.
+- **UI layout:** design LVGL screens for 1024×600 landscape; big touch targets (≥ 60 px) for a wall-mounted screen.
 
 ### Current software on hobbes
 
