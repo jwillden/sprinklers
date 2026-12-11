@@ -6,7 +6,7 @@ Replace OpenSprinkler on **hobbes** (Raspberry Pi 3 Model B Plus Rev 1.4) with a
 
 - [x] Architecture chosen (below)
 - [ ] Phase 0: Back up current OpenSprinkler setup
-- [ ] Phase 1: Hardware inventory
+- [x] Phase 1: Hardware inventory (screen to be checked with `lsusb`/`evtest` when it arrives)
 - [ ] Phase 2: Minimal image boots
 - [ ] Phase 3: Zone daemon
 - [ ] Phase 4: Touch UI
@@ -16,7 +16,7 @@ Replace OpenSprinkler on **hobbes** (Raspberry Pi 3 Model B Plus Rev 1.4) with a
 
 1. **Relay board:** ~~OSPi or generic?~~ **Generic 8-channel opto-isolated relay board wired directly to GPIO** (see below). High-trigger; pin map below. ✅
 2. **Touchscreen:** **ROADOM 10.1" IPS, 1024×600, HDMI** (ordered 2026-12-10, not yet arrived). ✅ See *Touchscreen* below.
-3. **RTC:** ~~Fitted?~~ **No.** Decide whether to add one (e.g. DS3231 on I²C) or rely on NTP after power loss.
+3. **RTC:** **None, and not adding one.** Use NTP (chrony) after power loss; see safety rule 5. ✅
 
 ## Hardware findings
 
@@ -80,7 +80,7 @@ Expected (confirm when it arrives):
 | Distro build | **Buildroot** (`raspberrypi3_64_defconfig`) | ~30–60 MB image, fast boot. Yocto is overkill for one board; Pi OS Lite isn't a custom distro. |
 | Relay control | **Zone daemon** in C or Rust using `libgpiod` | Separate from the UI so a UI crash can never leave a valve open. |
 | Touch UI | **LVGL** on DRM/fbdev, evdev for touch | No X11, Wayland or browser; ~10 MB RAM vs 300 MB+ for a Chromium kiosk. |
-| Time | `chrony`, plus RTC module if available | Schedules need correct time after a power outage. |
+| Time | `chrony` (NTP) + `fake-hwclock`-style timestamp saved to `/data`; no RTC | Schedules need correct time after a power outage; the saved timestamp keeps the clock roughly right until NTP syncs. |
 | Storage | Read-only root filesystem + small `/data` partition | Survives power loss without SD corruption. |
 | IPC | Unix socket between daemon and UI | Optional small HTTP API on the same socket later for phone access. |
 
@@ -90,6 +90,7 @@ Expected (confirm when it arrives):
 2. **Daemon enforces a maximum run time per zone**, regardless of what the UI or schedule requests.
 3. **Only one zone runs at a time** (unless deliberately configured otherwise).
 4. **Hardware watchdog** (`bcm2835_wdt`) enabled; if the daemon hangs, the board resets and all relays go OFF.
+5. **No scheduled runs until the clock is synced.** There's no RTC, so after a power outage the clock is wrong until NTP syncs. The daemon checks that chrony reports a sync (or the kernel's `adjtimex` says the clock is synchronized) before starting any scheduled run. Missed runs during an outage are skipped, not caught up. Manual runs from the touchscreen are always allowed. Run-time limits use `CLOCK_MONOTONIC`, so a clock jump can never stretch a run. The UI shows a "waiting for time sync" banner while unsynced.
 
 ## Phases
 
