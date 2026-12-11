@@ -5,7 +5,7 @@ Replace OpenSprinkler on **hobbes** (Raspberry Pi 3 Model B Plus Rev 1.4) with a
 ## Status
 
 - [x] Architecture chosen (below)
-- [ ] Phase 0: Back up current OpenSprinkler setup
+- [x] Phase 0: Back up current OpenSprinkler setup
 - [x] Phase 1: Hardware inventory (screen to be checked with `lsusb`/`evtest` when it arrives)
 - [ ] Phase 2: Minimal image boots
 - [ ] Phase 3: Zone daemon
@@ -100,7 +100,10 @@ Expected (confirm when it arrives):
    `sudo dd if=/dev/sdX of=hobbes-opensprinkler.img bs=4M status=progress`
 3. Use a **second SD card** for development. Swapping the original card back in restores watering in ~2 minutes.
 
-**Done 2026-12-10 (settings files):** `backup/opensprinkler-2026-12-10/opensprinkler-settings.tgz` (git-ignored) holds OpenSprinkler's `*.dat` settings (zones, programs, options), 188 watering log files, the systemd unit, and `/boot/firmware/config.txt`. Firmware commit: `e2d8b03`. Web UI export saved alongside as `opensprinkler-export.json` (2 programs: "Weekly", "Critical spots"; 8 zones). Still to do: SD card image.
+**Done 2026-12-10 (settings files):** `backup/opensprinkler-2026-12-10/opensprinkler-settings.tgz` (git-ignored) holds OpenSprinkler's `*.dat` settings (zones, programs, options), 188 watering log files, the systemd unit, and `/boot/firmware/config.txt`. Firmware commit: `e2d8b03`. Web UI export saved alongside as `opensprinkler-export.json` (2 programs: "Weekly", "Critical spots"; 8 zones). Full SD card image: `hobbes-opensprinkler.img.zst` (1.56 GB compressed, 64,021,856,256 bytes raw, verified; SHA-256 in `.sha256` next to it).
+
+Restore if ever needed (check the disk number with `diskutil list` first!):
+`diskutil unmountDisk /dev/diskN && zstd -dc hobbes-opensprinkler.img.zst | sudo dd of=/dev/rdiskN bs=4m status=progress`
 
 ### Phase 1 — Hardware inventory (30 min)
 Answer the open questions above. Record a pin map: zone number → GPIO / shift-register bit.
