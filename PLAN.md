@@ -14,9 +14,35 @@ Replace OpenSprinkler on **hobbes** (Raspberry Pi 3 Model B Plus Rev 1.4) with a
 
 ## Open questions (answer before Phase 2)
 
-1. **Relay board:** Is it an OSPi-style board (74HC595 shift register) or a generic relay HAT/board wired directly to GPIO? Which GPIO pin drives each zone?
-2. **Touchscreen:** Which model? The official 7" DSI, an HDMI panel with USB touch, or an SPI panel?
-3. **RTC:** Is a real-time clock module fitted?
+1. **Relay board:** ~~OSPi or generic?~~ **Generic 8-channel opto-isolated relay board wired directly to GPIO** (see below). Still open: which GPIO pin drives each zone, and is the board set to high- or low-level trigger?
+2. **Touchscreen:** Which model? The official 7" DSI, an HDMI panel with USB touch, or an SPI panel? (None fitted yet.)
+3. **RTC:** Is a real-time clock module fitted? (None visible in the photo; looks like no.)
+
+## Hardware findings
+
+Photo: [`docs/hardware/pi-and-relay-board.jpg`](docs/hardware/pi-and-relay-board.jpg)
+
+- **Pi:** Raspberry Pi 3 Model B+, no HAT; jumper wires run straight from the 40-pin header.
+- **Relay board:** red 8-channel board, 8 × SONGLE SRD-5VDC-SL-C relays (5 V coil, 10 A contacts), optocoupler per channel.
+  - 10-terminal input block: likely DC+, DC−, IN1–IN8 (to confirm from the silkscreen).
+  - Yellow jumper blocks labeled S1–S4 / S5–S8 with High / Com / Low positions select the **trigger level per channel**.
+  - Each relay has COM / NO / NC screw terminals; zone valve wires are on the bottom.
+- **No shift register**, so the daemon can use plain `libgpiod` line writes, one line per zone.
+
+**Why trigger level matters:** if a channel is set to *low* trigger, the relay turns ON when the GPIO is low. Pi GPIOs 9–27 default to pull-*down* at power-on, so a low-trigger board could open valves during boot. The `config.txt` safe state must be `dh` (drive high) for low-trigger channels and `dl` (drive low) for high-trigger channels.
+
+### Pin map (to fill in)
+
+| Zone | Relay channel | GPIO (BCM) | Header pin | Trigger | Area |
+|---|---|---|---|---|---|
+| 1 | IN1 | ? | ? | ? | ? |
+| 2 | IN2 | ? | ? | ? | ? |
+| 3 | IN3 | ? | ? | ? | ? |
+| 4 | IN4 | ? | ? | ? | ? |
+| 5 | IN5 | ? | ? | ? | ? |
+| 6 | IN6 | ? | ? | ? | ? |
+| 7 | IN7 | ? | ? | ? | ? |
+| 8 | IN8 | ? | ? | ? | ? |
 
 ## Architecture
 
@@ -31,7 +57,7 @@ Replace OpenSprinkler on **hobbes** (Raspberry Pi 3 Model B Plus Rev 1.4) with a
 
 ## Safety requirements (non-negotiable)
 
-1. **Relays stay OFF during boot.** Set GPIO default states in `config.txt` (e.g. `gpio=<pin>=op,dl`). On a shift-register board, also hold the OE pin high so outputs are disabled until the daemon is ready.
+1. **Relays stay OFF during boot.** Set GPIO default states in `config.txt`: `gpio=<pin>=op,dl` for high-trigger channels, `gpio=<pin>=op,dh` for low-trigger channels. Verify by power-cycling with valves disconnected and watching the relay LEDs.
 2. **Daemon enforces a maximum run time per zone**, regardless of what the UI or schedule requests.
 3. **Only one zone runs at a time** (unless deliberately configured otherwise).
 4. **Hardware watchdog** (`bcm2835_wdt`) enabled; if the daemon hangs, the board resets and all relays go OFF.
