@@ -14,9 +14,9 @@ Replace OpenSprinkler on **hobbes** (Raspberry Pi 3 Model B Plus Rev 1.4) with a
 
 ## Open questions (answer before Phase 2)
 
-1. **Relay board:** ~~OSPi or generic?~~ **Generic 8-channel opto-isolated relay board wired directly to GPIO** (see below). Still open: which GPIO pin drives each zone, and is the board set to high- or low-level trigger?
+1. **Relay board:** ~~OSPi or generic?~~ **Generic 8-channel opto-isolated relay board wired directly to GPIO** (see below). High-trigger; pin map below. ✅
 2. **Touchscreen:** Which model? The official 7" DSI, an HDMI panel with USB touch, or an SPI panel? (None fitted yet.)
-3. **RTC:** Is a real-time clock module fitted? (None visible in the photo; looks like no.)
+3. **RTC:** ~~Fitted?~~ **No.** Decide whether to add one (e.g. DS3231 on I²C) or rely on NTP after power loss.
 
 ## Hardware findings
 
@@ -31,18 +31,37 @@ Photo: [`docs/hardware/pi-and-relay-board.jpg`](docs/hardware/pi-and-relay-board
 
 **Why trigger level matters:** if a channel is set to *low* trigger, the relay turns ON when the GPIO is low. Pi GPIOs 9–27 default to pull-*down* at power-on, so a low-trigger board could open valves during boot. The `config.txt` safe state must be `dh` (drive high) for low-trigger channels and `dl` (drive low) for high-trigger channels.
 
-### Pin map (to fill in)
+### Pin map
 
-| Zone | Relay channel | GPIO (BCM) | Header pin | Trigger | Area |
-|---|---|---|---|---|---|
-| 1 | IN1 | ? | ? | ? | ? |
-| 2 | IN2 | ? | ? | ? | ? |
-| 3 | IN3 | ? | ? | ? | ? |
-| 4 | IN4 | ? | ? | ? | ? |
-| 5 | IN5 | ? | ? | ? | ? |
-| 6 | IN6 | ? | ? | ? | ? |
-| 7 | IN7 | ? | ? | ? | ? |
-| 8 | IN8 | ? | ? | ? | ? |
+Source: OpenSprinkler's `stns.dat` on hobbes (read 2026-12-10). Every zone is an OpenSprinkler "GPIO station" with **active = high**, and all relays are off while these pins are low, so the board is **high-trigger**.
+
+| Zone | Name | GPIO (BCM) | Header pin | Active |
+|---|---|---|---|---|
+| 1 | South House | 7 | 26 | high |
+| 2 | South Property Line | 12 | 32 | high |
+| 3 | Park Strip | 20 | 38 | high |
+| 4 | Back House | 21 | 40 | high |
+| 5 | DEAD (unused) | — | — | — |
+| 6 | North House | 6 | 31 | high |
+| 7 | North Property Line | 13 | 33 | high |
+| 8 | East Fence | 19 | 35 | high |
+
+Which relay channel (IN1–IN8) each wire lands on doesn't matter to software; it can be checked by eye when each zone runs.
+
+Boot-safe `config.txt` for the new image:
+
+```
+gpio=6,7,12,13,19,20,21=op,dl
+```
+
+GPIO 6 and 7 have a **pull-up** at power-on (BCM 0–8 do), so they're weakly high until `config.txt` takes effect. The pull-up current (~60 µA) is almost certainly too weak to switch the optocouplers, but confirm during Phase 2 by power-cycling and watching the relay LEDs.
+
+### Current software on hobbes
+
+- Debian 13 (trixie), kernel 6.18, 64-bit.
+- OpenSprinkler firmware built from source in `~/OpenSprinkler-Firmware` (OSPi build), run by `OpenSprinkler.service`.
+- No `gpio=` lines in `/boot/firmware/config.txt` today.
+- No RTC (`/dev/rtc*` absent).
 
 ## Architecture
 
