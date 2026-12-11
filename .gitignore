@@ -1,0 +1,22 @@
+# SD card images and backups (large, may contain Wi-Fi credentials)
+*.img
+*.img.gz
+*.img.xz
+
+# Buildroot output and downloads
+output/
+dl/
+buildroot/output/
+
+# Build artifacts
+build/
+target/
+*.o
+
+# Secrets
+*.env
+wpa_supplicant.conf
+
+# OS / editor
+.DS_Store
+*.swp
