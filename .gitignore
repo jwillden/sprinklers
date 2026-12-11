@@ -20,3 +20,6 @@ wpa_supplicant.conf
 # OS / editor
 .DS_Store
 *.swp
+
+# Device backups (contain password hashes / keys)
+backup/

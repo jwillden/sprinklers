@@ -100,6 +100,8 @@ Expected (confirm when it arrives):
    `sudo dd if=/dev/sdX of=hobbes-opensprinkler.img bs=4M status=progress`
 3. Use a **second SD card** for development. Swapping the original card back in restores watering in ~2 minutes.
 
+**Done 2026-12-10 (settings files):** `backup/opensprinkler-2026-12-10/opensprinkler-settings.tgz` (git-ignored) holds OpenSprinkler's `*.dat` settings (zones, programs, options), 188 watering log files, the systemd unit, and `/boot/firmware/config.txt`. Firmware commit: `e2d8b03`. Still to do: web UI export and SD card image.
+
 ### Phase 1 — Hardware inventory (30 min)
 Answer the open questions above. Record a pin map: zone number → GPIO / shift-register bit.
 
