@@ -7,7 +7,7 @@ Replace OpenSprinkler on **hobbes** (Raspberry Pi 3 Model B Plus Rev 1.4) with a
 - [x] Architecture chosen (below)
 - [x] Phase 0: Back up current OpenSprinkler setup
 - [x] Phase 1: Hardware inventory (screen to be checked with `lsusb`/`evtest` when it arrives)
-- [ ] Phase 2: Minimal image boots
+- [ ] Phase 2: Minimal image boots — image builds (`make image` → `out/sdcard.img`, 68 MB); not yet booted on hobbes
 - [ ] Phase 3: Zone daemon
 - [ ] Phase 4: Touch UI
 - [ ] Phase 5: Hardening
