@@ -1,0 +1,8 @@
+auto lo
+iface lo inet loopback
+
+# Wi-Fi (wlan0) is started by /etc/init.d/S41wifi.
+
+# Ethernet is not plugged in normally; run `ifup eth0` to use it.
+iface eth0 inet dhcp
+	hostname hobbes

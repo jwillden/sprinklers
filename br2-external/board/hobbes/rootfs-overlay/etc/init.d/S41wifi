@@ -1,0 +1,44 @@
+#!/bin/sh
+# Bring up Wi-Fi: wpa_supplicant associates, udhcpc keeps retrying DHCP in the
+# background so boot never blocks waiting for the network.
+
+IFACE=wlan0
+CONF=/etc/wpa_supplicant.conf
+WPA_PID=/run/wpa_supplicant.$IFACE.pid
+DHCP_PID=/run/udhcpc.$IFACE.pid
+
+start() {
+	printf "Starting Wi-Fi: "
+	if [ ! -s "$CONF" ]; then
+		echo "FAIL (no $CONF)"
+		return 1
+	fi
+	# The brcmfmac driver is loaded by mdev; give it a moment to appear.
+	i=0
+	while [ ! -d /sys/class/net/$IFACE ] && [ $i -lt 15 ]; do
+		sleep 1
+		i=$((i + 1))
+	done
+	if [ ! -d /sys/class/net/$IFACE ]; then
+		echo "FAIL (no $IFACE)"
+		return 1
+	fi
+	wpa_supplicant -B -i $IFACE -c "$CONF" -P $WPA_PID &&
+	udhcpc -b -S -i $IFACE -p $DHCP_PID -x hostname:"$(hostname)" >/dev/null 2>&1 &&
+	echo "OK" || echo "FAIL"
+}
+
+stop() {
+	printf "Stopping Wi-Fi: "
+	[ -f $DHCP_PID ] && kill "$(cat $DHCP_PID)" 2>/dev/null
+	[ -f $WPA_PID ] && kill "$(cat $WPA_PID)" 2>/dev/null
+	rm -f $DHCP_PID $WPA_PID
+	echo "OK"
+}
+
+case "$1" in
+	start) start ;;
+	stop) stop ;;
+	restart|reload) stop; sleep 1; start ;;
+	*) echo "Usage: $0 {start|stop|restart}"; exit 1 ;;
+esac

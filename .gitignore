@@ -23,3 +23,7 @@ wpa_supplicant.conf
 
 # Device backups (contain password hashes / keys)
 backup/
+
+# Build output and local secrets
+out/
+secrets/

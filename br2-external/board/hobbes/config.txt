@@ -1,0 +1,18 @@
+# Raspberry Pi firmware config for hobbes (Pi 3 Model B+).
+
+# --- SAFETY: hold every zone relay OFF from power-on. ---
+# The relay board is high-trigger (relay ON when GPIO is high), so drive all
+# zone pins low as early as possible. Zone -> GPIO map is in PLAN.md.
+gpio=6,7,12,13,19,20,21=op,dl
+
+start_file=start.elf
+fixup_file=fixup.dat
+kernel=Image
+arm_64bit=1
+
+disable_overscan=1
+gpu_mem=64
+
+# Serial console on the GPIO UART (pins 8/10); Bluetooth is not used.
+dtoverlay=disable-bt
+enable_uart=1

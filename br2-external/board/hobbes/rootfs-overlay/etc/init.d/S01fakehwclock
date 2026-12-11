@@ -1,0 +1,44 @@
+#!/bin/sh
+# No RTC on hobbes. Save the time to disk periodically and on shutdown, and
+# restore it at boot, so the clock starts near the right time instead of
+# 1970 while chrony waits for the network. Schedules must still wait for a
+# real NTP sync (PLAN.md safety rule 5).
+
+FILE=/etc/fake-hwclock.data
+PIDFILE=/run/fake-hwclock.pid
+INTERVAL=3600
+
+save() {
+	date -u +%s > "$FILE.tmp" && mv "$FILE.tmp" "$FILE"
+}
+
+case "$1" in
+	start)
+		printf "Restoring saved clock: "
+		if [ -s "$FILE" ]; then
+			saved=$(cat "$FILE")
+			now=$(date -u +%s)
+			if [ "$saved" -gt "$now" ]; then
+				date -u -s "@$saved" >/dev/null && echo "OK" || echo "FAIL"
+			else
+				echo "skipped (clock already ahead)"
+			fi
+		else
+			echo "skipped (no saved time)"
+		fi
+		( while sleep $INTERVAL; do save; done ) >/dev/null 2>&1 &
+		echo $! > $PIDFILE
+		;;
+	stop)
+		[ -f $PIDFILE ] && kill "$(cat $PIDFILE)" 2>/dev/null
+		rm -f $PIDFILE
+		save
+		;;
+	save)
+		save
+		;;
+	*)
+		echo "Usage: $0 {start|stop|save}"
+		exit 1
+		;;
+esac

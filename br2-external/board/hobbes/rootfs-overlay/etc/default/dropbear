@@ -1,0 +1,2 @@
+# Key-based login only; password logins are disabled.
+DROPBEAR_ARGS="-s"
