@@ -6,6 +6,7 @@
 //! {"cmd":"stop"}                         everything off, queue cleared
 //! {"cmd":"reload"}                       re-read programs.json
 //! {"cmd":"save_programs","programs":[...]}  check, save and use these programs
+//! {"cmd":"history"}                      status, plus the run log (newest first)
 
 use serde::{Deserialize, Serialize};
 
@@ -21,4 +22,5 @@ pub enum Request {
     Stop,
     Reload,
     SavePrograms { programs: Vec<Program> },
+    History,
 }

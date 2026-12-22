@@ -17,6 +17,7 @@ use serde_json::{json, Value};
 use signal_hook::consts::{SIGINT, SIGTERM};
 
 use zoned::controller::{self, Controller, Run, Source};
+use zoned::history::History;
 use zoned::protocol::{Request, SOCKET};
 use zoned::relays::GpioRelays;
 use zoned::schedule::{Schedule, Scheduler};
@@ -29,12 +30,14 @@ const WATCHDOG: &str = "/dev/watchdog";
 /// The BCM2835 watchdog's maximum is about 15 s.
 const WATCHDOG_TIMEOUT_SECS: libc::c_int = 15;
 const PROGRAMS: &str = "/data/sprinkler/programs.json";
+const HISTORY: &str = "/data/sprinkler/history.json";
 const TICK: Duration = Duration::from_millis(200);
 
 struct Daemon {
     ctl: Controller<GpioRelays>,
     schedule: Schedule,
     scheduler: Scheduler,
+    history: History,
     synced: bool,
     /// A relay error seen while handling a request; ends the main loop.
     fatal: Option<zoned::Error>,
@@ -67,6 +70,7 @@ fn run() -> Result<()> {
         ctl: Controller::new(relays, Instant::now())?,
         schedule: load_schedule(),
         scheduler: Scheduler::new(),
+        history: History::load(Path::new(HISTORY)),
         synced: false,
         fatal: None,
     };
@@ -110,19 +114,34 @@ fn run() -> Result<()> {
             let t = jiff::Zoned::now();
             let minute = t.hour() as u16 * 60 + t.minute() as u16;
             let date = (t.year(), t.month(), t.day());
-            for run in d.scheduler.due(&d.schedule, date, t.weekday(), minute) {
-                if let Err(e) = d.ctl.enqueue(run) {
+            let mut due = d.scheduler.due(&d.schedule, date, t.weekday(), minute);
+            due.retain(|r| match controller::validate(r.zone, r.duration) {
+                Ok(_) => true,
+                Err(e) => {
                     warn!("scheduled run skipped: {e}");
+                    false
+                }
+            });
+            // One run-log entry per program.
+            while !due.is_empty() {
+                let source = due[0].source.clone();
+                let n = due.iter().take_while(|r| r.source == source).count();
+                let mut runs: Vec<Run> = due.drain(..n).collect();
+                d.history.open(source, &mut runs, &local_now());
+                for run in runs {
+                    d.ctl.enqueue(run)?;
                 }
             }
         }
 
         d.ctl.tick(now)?;
+        log_events(&mut d);
         thread::sleep(TICK);
     }
 
     info!("stopping: turning every zone off");
     d.ctl.stop_all(Instant::now())?;
+    log_events(&mut d);
     drop(d);
     wd.disarm();
     let _ = std::fs::remove_file(SOCKET);
@@ -157,7 +176,12 @@ fn handle(d: &mut Daemon, req: Request, now: Instant) -> Value {
                 Err(e) => Err(e.to_string()),
                 Ok(duration) => {
                     info!("manual run requested: zone {zone}, {}s", duration.as_secs());
-                    let run = Run { zone, duration, source: Source::Manual };
+                    let mut runs = [Run { zone, duration, source: Source::Manual, entry: 0 }];
+                    // Log what this replaces first, so the log reads in order.
+                    let _ = d.ctl.stop_all(now);
+                    log_events(d);
+                    d.history.open(Source::Manual, &mut runs, &local_now());
+                    let [run] = runs;
                     match d.ctl.run_now(run, now) {
                         Ok(()) => Ok(status(d, now)),
                         Err(e) => {
@@ -168,6 +192,11 @@ fn handle(d: &mut Daemon, req: Request, now: Instant) -> Value {
                     }
                 }
             }
+        }
+        Request::History => {
+            let mut v = status(d, now);
+            v["history"] = json!(d.history.entries());
+            Ok(v)
         }
         Request::Stop => {
             info!("stop requested");
@@ -209,8 +238,22 @@ fn handle(d: &mut Daemon, req: Request, now: Instant) -> Value {
     }
 }
 
+/// "2026-12-21 04:00:00", local time.
+fn local_now() -> String {
+    jiff::Zoned::now().strftime("%Y-%m-%d %H:%M:%S").to_string()
+}
+
+/// Copy what the controller did into the run log.
+fn log_events(d: &mut Daemon) {
+    let events = d.ctl.take_events();
+    if !events.is_empty() {
+        d.history.apply(&events, &local_now());
+    }
+}
+
 fn status(d: &Daemon, now: Instant) -> Value {
     json!({
+        "history_rev": d.history.rev,
         "time_synced": d.synced,
         "local_time": jiff::Zoned::now().strftime("%Y-%m-%d %H:%M:%S %Z").to_string(),
         "zones": ZONES.iter().map(|z| json!({ "zone": z.number, "name": z.name })).collect::<Vec<_>>(),

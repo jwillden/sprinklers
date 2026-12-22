@@ -1,0 +1,216 @@
+// Run log: a list of program and manual runs, and one run's zones.
+import { Colors, BigButton } from "widgets.slint";
+
+export struct LogRow {
+    title: string,     // "Weekly" or "Manual run"
+    when: string,      // "Mon, Dec 21, 2026 · 4:00 AM"
+    summary: string,   // "7 zones · 3h 25m"
+    problem: bool,     // stopped early, skipped zones or cut off
+    running: bool,
+}
+
+export struct LogZone {
+    title: string,     // "Zone 1 · South House"
+    detail: string,    // "Ran 20:00 · started 4:00 AM"
+    outcome: string,   // "Done", "Stopped", "Skipped", "Cut off", "Running", "Waiting"
+    problem: bool,
+    running: bool,
+}
+
+component Header inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> back-text;
+    callback back();
+
+    height: 64px;
+    spacing: 16px;
+
+    BigButton {
+        width: 170px;
+        text: root.back-text;
+        activated => { root.back(); }
+    }
+
+    Text {
+        horizontal-stretch: 1;
+        text: root.title;
+        font-size: 32px;
+        font-weight: 700;
+        color: Colors.text;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    // Balances the back button so the title stays centered.
+    Rectangle {
+        width: 170px;
+    }
+}
+
+export component LogList inherits Rectangle {
+    in property <[LogRow]> rows;
+    callback back();
+    callback open(int);
+
+    background: Colors.background;
+
+    VerticalLayout {
+        padding: 20px;
+        spacing: 14px;
+
+        Header {
+            title: "Run log";
+            back-text: "‹ Home";
+            back => { root.back(); }
+        }
+
+        if root.rows.length == 0: Text {
+            vertical-stretch: 1;
+            text: "Nothing has run yet.";
+            font-size: 24px;
+            color: Colors.muted;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+
+        if root.rows.length > 0: Flickable {
+            vertical-stretch: 1;
+            viewport-height: list.preferred-height;
+
+            list := VerticalLayout {
+                width: parent.width;
+                spacing: 12px;
+
+                for r[i] in root.rows: Rectangle {
+                    height: 92px;
+                    border-radius: 14px;
+                    background: touch.pressed ? Colors.tile-pressed : Colors.tile;
+
+                    touch := TouchArea {
+                        clicked => { root.open(i); }
+                    }
+
+                    HorizontalLayout {
+                        padding-left: 20px;
+                        padding-right: 24px;
+                        spacing: 16px;
+
+                        VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 1;
+                            spacing: 4px;
+
+                            Text {
+                                text: r.title;
+                                font-size: 28px;
+                                font-weight: 700;
+                                color: Colors.text;
+                                overflow: elide;
+                            }
+
+                            Text {
+                                text: r.when;
+                                font-size: 18px;
+                                color: Colors.muted;
+                            }
+                        }
+
+                        Text {
+                            text: r.summary;
+                            font-size: 22px;
+                            color: r.running ? Colors.ok : r.problem ? Colors.warn : Colors.muted;
+                            horizontal-alignment: right;
+                            vertical-alignment: center;
+                        }
+
+                        Text {
+                            text: "›";
+                            font-size: 36px;
+                            color: Colors.faint;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component LogDetail inherits Rectangle {
+    in property <string> title;
+    in property <string> when;
+    in property <string> summary;
+    in property <[LogZone]> zones;
+    callback back();
+
+    background: Colors.background;
+
+    VerticalLayout {
+        padding: 20px;
+        spacing: 14px;
+
+        Header {
+            title: root.title;
+            back-text: "‹ Log";
+            back => { root.back(); }
+        }
+
+        Text {
+            text: root.when + " · " + root.summary;
+            font-size: 22px;
+            color: Colors.muted;
+            horizontal-alignment: center;
+        }
+
+        Flickable {
+            vertical-stretch: 1;
+            viewport-height: list.preferred-height;
+
+            list := VerticalLayout {
+                width: parent.width;
+                spacing: 10px;
+
+                for z in root.zones: Rectangle {
+                    height: 84px;
+                    border-radius: 14px;
+                    background: Colors.tile;
+
+                    HorizontalLayout {
+                        padding-left: 20px;
+                        padding-right: 24px;
+                        spacing: 16px;
+
+                        VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 1;
+                            spacing: 4px;
+
+                            Text {
+                                text: z.title;
+                                font-size: 26px;
+                                font-weight: 700;
+                                color: Colors.text;
+                                overflow: elide;
+                            }
+
+                            Text {
+                                text: z.detail;
+                                font-size: 18px;
+                                color: Colors.muted;
+                            }
+                        }
+
+                        Text {
+                            text: z.outcome;
+                            font-size: 24px;
+                            font-weight: 700;
+                            color: z.running ? Colors.ok : z.problem ? Colors.warn : Colors.muted;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

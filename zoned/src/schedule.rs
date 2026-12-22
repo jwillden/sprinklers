@@ -169,6 +169,7 @@ impl Scheduler {
                     zone: z.zone,
                     duration: Duration::from_secs(u64::from(z.minutes) * 60),
                     source: Source::Program(p.name.clone()),
+                    entry: 0,
                 }));
             }
         }

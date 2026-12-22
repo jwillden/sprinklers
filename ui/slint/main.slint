@@ -3,8 +3,9 @@ import "../fonts/DejaVuSans.ttf";
 import "../fonts/DejaVuSans-Bold.ttf";
 import { Colors, BigButton, Stepper, Overlay } from "widgets.slint";
 import { ScheduleList, ProgramEditor, ProgramRow, DayToggle, ZoneMinutes } from "schedules.slint";
+import { LogList, LogDetail, LogRow, LogZone } from "log.slint";
 
-export { ProgramRow, DayToggle, ZoneMinutes }
+export { ProgramRow, DayToggle, ZoneMinutes, LogRow, LogZone }
 
 export struct ZoneTile {
     number: int,
@@ -77,6 +78,14 @@ export component AppWindow inherits Window {
     in property <bool> saver;
     in property <string> saver-date;
     in property <string> saver-time;
+    // Run log (newest first), and the run open in the detail page.
+    in property <[LogRow]> log-rows;
+    in property <string> log-title;
+    in property <string> log-when;
+    in property <string> log-summary;
+    in property <[LogZone]> log-zones;
+    callback open-log-entry(int);
+
     // Minutes without a touch before the clock shows; 0 = never.
     in property <int> saver-minutes;
     callback set-saver-minutes(int);
@@ -106,7 +115,8 @@ export component AppWindow inherits Window {
     callback edit-save();
     callback edit-delete();
 
-    // 0 = home, 1 = schedule list, 2 = program editor
+    // 0 = home, 1 = schedule list, 2 = program editor, 3 = run log,
+    // 4 = one run
     in-out property <int> page;
 
     property <bool> run-open;
@@ -144,7 +154,7 @@ export component AppWindow inherits Window {
             padding-right: 12px;
             padding-top: 12px;
             padding-bottom: 12px;
-            spacing: 24px;
+            spacing: 16px;
 
             VerticalLayout {
                 alignment: center;
@@ -171,6 +181,7 @@ export component AppWindow inherits Window {
 
                 Text {
                     text: root.active-zone > 0 ? "Running: " + root.active-name : "All zones off";
+                    overflow: elide;
                     font-size: 30px;
                     font-weight: 700;
                     color: Colors.text;
@@ -179,13 +190,21 @@ export component AppWindow inherits Window {
                 Text {
                     text: root.message != "" ? root.message
                         : root.active-zone > 0 ? root.remaining + " left · " + root.active-source : "";
+                    overflow: elide;
                     font-size: 20px;
                     color: root.message != "" ? Colors.warn : Colors.muted;
                 }
             }
 
             if root.page == 0: BigButton {
-                width: 150px;
+                width: 110px;
+                text: "Log";
+                font-size: 24px;
+                activated => { root.page = 3; }
+            }
+
+            if root.page == 0: BigButton {
+                width: 130px;
                 text: "Settings";
                 font-size: 24px;
                 activated => {
@@ -310,6 +329,29 @@ export component AppWindow inherits Window {
         toggle-day(i) => { root.edit-toggle-day(i); }
         remove-time(i) => { root.edit-remove-time(i); }
         zone-step(i, delta) => { root.edit-zone-step(i, delta); }
+    }
+
+    if root.page == 3: LogList {
+        y: 96px;
+        width: parent.width;
+        height: parent.height - 96px;
+        rows: root.log-rows;
+        back => { root.page = 0; }
+        open(i) => {
+            root.open-log-entry(i);
+            root.page = 4;
+        }
+    }
+
+    if root.page == 4: LogDetail {
+        y: 96px;
+        width: parent.width;
+        height: parent.height - 96px;
+        title: root.log-title;
+        when: root.log-when;
+        summary: root.log-summary;
+        zones: root.log-zones;
+        back => { root.page = 3; }
     }
 
     // Run pop-up

@@ -6,10 +6,11 @@
 
 mod client;
 mod fb;
+mod log;
 mod programs;
 mod touch;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -22,6 +23,7 @@ use slint::platform::software_renderer::{
 };
 use slint::platform::{Platform, PointerEventButton, WindowAdapter, WindowEvent};
 use slint::{LogicalPosition, Model, PhysicalSize, VecModel};
+use zoned::history::Entry;
 use zoned::protocol::Request;
 use zoned::schedule::Program;
 use zoned::zones::ZONES;
@@ -199,6 +201,37 @@ fn show_edit(app: &AppWindow, e: &Edit) {
         .collect();
     app.set_edit_zones(Rc::new(VecModel::from(zones)).into());
     app.set_edit_total(format!("Total {}", programs::minutes_label(e.total_minutes())).into());
+}
+
+/// The run log, newest first, and the id of the run open in the detail page.
+struct RunLog {
+    entries: Vec<Entry>,
+    open: Option<u64>,
+    /// zoned's history_rev when the log was last fetched.
+    rev: Option<u64>,
+}
+
+impl RunLog {
+    fn show_detail(&self, app: &AppWindow) {
+        let Some(e) = self.open.and_then(|id| self.entries.iter().find(|e| e.id == id)) else {
+            return;
+        };
+        let (title, when, summary, zones) = log::detail(e);
+        app.set_log_title(title.into());
+        app.set_log_when(when.into());
+        app.set_log_summary(summary.into());
+        app.set_log_zones(Rc::new(VecModel::from(zones)).into());
+    }
+}
+
+/// Show a new copy of the run log from zoned.
+fn show_log(app: &AppWindow, rows: &VecModel<LogRow>, run_log: &mut RunLog, entries: Vec<Entry>) {
+    let new_rows: Vec<LogRow> = entries.iter().map(log::row).collect();
+    if rows.iter().ne(new_rows.iter().cloned()) {
+        rows.set_vec(new_rows);
+    }
+    run_log.entries = entries;
+    run_log.show_detail(app);
 }
 
 /// zone → seconds, from LAST_RUN_FILE. Missing or unreadable means none.
@@ -389,6 +422,22 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         });
     }
 
+    // Run log: fetched whenever zoned says it changed.
+    let log_rows = Rc::new(VecModel::<LogRow>::default());
+    app.set_log_rows(log_rows.clone().into());
+    let run_log = Rc::new(RefCell::new(RunLog { entries: Vec::new(), open: None, rev: None }));
+    {
+        let (app_weak, run_log) = (app.as_weak(), run_log.clone());
+        app.on_open_log_entry(move |i| {
+            let mut l = run_log.borrow_mut();
+            l.open = l.entries.get(i as usize).map(|e| e.id);
+            if let Some(app) = app_weak.upgrade() {
+                l.show_detail(&app);
+            }
+        });
+    }
+    let log_fetching = Cell::new(false);
+
     // Screen saver delay, changed from the Settings pop-up.
     app.set_saver_minutes(load_saver_minutes());
     {
@@ -509,13 +558,30 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 Event::Zoned(Reply::Status(v)) => {
                     show_status(&app, &zones, &v);
                     show_programs(&program_rows, &program_list, &v);
+                    let mut l = run_log.borrow_mut();
+                    if let Some(h) = v.get("history") {
+                        log_fetching.set(false);
+                        match serde_json::from_value::<Vec<Entry>>(h.clone()) {
+                            Ok(entries) => {
+                                l.rev = v["history_rev"].as_u64();
+                                show_log(&app, &log_rows, &mut l, entries);
+                            }
+                            Err(e) => eprintln!("zoneui: bad run log from zoned: {e}"),
+                        }
+                    } else if v["history_rev"].as_u64() != l.rev && !log_fetching.get() {
+                        log_fetching.set(zoned.send(Request::History).is_ok());
+                    }
                 }
-                Event::Zoned(Reply::Refused(e)) => show_message(e),
+                Event::Zoned(Reply::Refused(e)) => {
+                    log_fetching.set(false);
+                    show_message(e);
+                }
                 Event::Zoned(Reply::Offline(e)) => {
                     if app.get_connected() {
                         eprintln!("zoneui: zoned not responding: {e}");
                     }
                     app.set_connected(false);
+                    log_fetching.set(false);
                 }
             }
             next = rx.try_recv().ok();

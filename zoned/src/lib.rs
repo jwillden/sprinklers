@@ -2,6 +2,7 @@
 //! this code enforces.
 
 pub mod controller;
+pub mod history;
 pub mod log;
 pub mod protocol;
 pub mod relays;

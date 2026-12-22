@@ -5,13 +5,13 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::relays::Relays;
 use crate::zones::{self, MAX_RUN, ZONE_GAP};
 use crate::{info, Result};
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "program", rename_all = "lowercase")]
 pub enum Source {
     Manual,
@@ -23,6 +23,26 @@ pub struct Run {
     pub zone: u8,
     pub duration: Duration,
     pub source: Source,
+    /// The run-log entry this run belongs to (see history.rs); 0 = none.
+    pub entry: u64,
+}
+
+/// How a zone's run ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    /// Ran its full time.
+    Done,
+    /// Turned off early (Stop, or replaced by a manual run).
+    Stopped,
+    /// Cleared from the queue before its turn.
+    Skipped,
+}
+
+/// What the controller did, for the run log. Collect with take_events().
+#[derive(Debug, Clone, PartialEq)]
+pub enum Event {
+    Started { entry: u64, zone: u8 },
+    Ended { entry: u64, zone: u8, ran: Duration, outcome: Outcome },
 }
 
 #[derive(Debug, Serialize)]
@@ -42,6 +62,7 @@ pub struct Status {
 
 struct Active {
     run: Run,
+    started: Instant,
     ends: Instant,
 }
 
@@ -51,6 +72,7 @@ pub struct Controller<R: Relays> {
     queue: VecDeque<Run>,
     /// No zone may start before this (the gap after the last one closed).
     not_before: Instant,
+    events: Vec<Event>,
 }
 
 /// Check a requested run and cut its duration to MAX_RUN.
@@ -65,7 +87,7 @@ pub fn validate(zone: u8, duration: Duration) -> Result<Duration> {
 impl<R: Relays> Controller<R> {
     pub fn new(mut relays: R, now: Instant) -> Result<Self> {
         relays.set_active(None)?;
-        Ok(Controller { relays, active: None, queue: VecDeque::new(), not_before: now })
+        Ok(Controller { relays, active: None, queue: VecDeque::new(), not_before: now, events: Vec::new() })
     }
 
     /// Manual run: stop whatever is running or queued, then run this zone.
@@ -85,12 +107,31 @@ impl<R: Relays> Controller<R> {
 
     /// Turn everything off and clear the queue.
     pub fn stop_all(&mut self, now: Instant) -> Result<()> {
-        self.queue.clear();
+        let result = self.relays.set_active(None);
         if let Some(a) = self.active.take() {
             info!("zone {} off (stopped)", a.run.zone);
             self.not_before = now + ZONE_GAP;
+            self.events.push(Event::Ended {
+                entry: a.run.entry,
+                zone: a.run.zone,
+                ran: now.saturating_duration_since(a.started).min(a.run.duration),
+                outcome: Outcome::Stopped,
+            });
         }
-        self.relays.set_active(None)
+        for run in self.queue.drain(..) {
+            self.events.push(Event::Ended {
+                entry: run.entry,
+                zone: run.zone,
+                ran: Duration::ZERO,
+                outcome: Outcome::Skipped,
+            });
+        }
+        result
+    }
+
+    /// Everything that happened since the last call, oldest first.
+    pub fn take_events(&mut self) -> Vec<Event> {
+        std::mem::take(&mut self.events)
     }
 
     /// Advance: end a finished run, then start the next one after the gap.
@@ -98,6 +139,12 @@ impl<R: Relays> Controller<R> {
         if let Some(a) = &self.active {
             if now >= a.ends {
                 info!("zone {} off (done)", a.run.zone);
+                self.events.push(Event::Ended {
+                    entry: a.run.entry,
+                    zone: a.run.zone,
+                    ran: a.run.duration,
+                    outcome: Outcome::Done,
+                });
                 self.active = None;
                 self.relays.set_active(None)?;
                 self.not_before = now + ZONE_GAP;
@@ -107,8 +154,9 @@ impl<R: Relays> Controller<R> {
             if let Some(run) = self.queue.pop_front() {
                 self.relays.set_active(Some(run.zone))?;
                 info!("zone {} on for {}s ({:?})", run.zone, run.duration.as_secs(), run.source);
+                self.events.push(Event::Started { entry: run.entry, zone: run.zone });
                 let ends = now + run.duration;
-                self.active = Some(Active { run, ends });
+                self.active = Some(Active { run, started: now, ends });
             }
         }
         Ok(())
@@ -153,7 +201,7 @@ mod tests {
     }
 
     fn run(zone: u8, secs: u64) -> Run {
-        Run { zone, duration: Duration::from_secs(secs), source: Source::Manual }
+        Run { zone, duration: Duration::from_secs(secs), source: Source::Manual, entry: u64::from(zone) }
     }
 
     fn secs(s: u64) -> Duration {
@@ -218,6 +266,31 @@ mod tests {
         c.tick(t0 + secs(6)).unwrap();
         assert_eq!(c.active_zone(), Some(4));
         assert!(c.status(t0).queue.is_empty());
+    }
+
+    #[test]
+    fn reports_events_for_the_run_log() {
+        let t0 = Instant::now();
+        let mut c = Controller::new(Fake::default(), t0).unwrap();
+        c.enqueue(run(1, 10)).unwrap();
+        c.enqueue(run(2, 60)).unwrap();
+        c.enqueue(run(3, 60)).unwrap();
+        c.tick(t0).unwrap();
+        c.tick(t0 + secs(10)).unwrap();
+        c.tick(t0 + secs(11)).unwrap();
+        c.stop_all(t0 + secs(31)).unwrap();
+        let ended = |zone, ran, outcome| Event::Ended { entry: u64::from(zone), zone, ran: secs(ran), outcome };
+        assert_eq!(
+            c.take_events(),
+            vec![
+                Event::Started { entry: 1, zone: 1 },
+                ended(1, 10, Outcome::Done),
+                Event::Started { entry: 2, zone: 2 },
+                ended(2, 20, Outcome::Stopped),
+                ended(3, 0, Outcome::Skipped),
+            ]
+        );
+        assert!(c.take_events().is_empty());
     }
 
     #[test]
