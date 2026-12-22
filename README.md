@@ -20,7 +20,7 @@ OpenSprinkler on full Debian works, but it's a 64 GB general-purpose OS doing on
 - **Generic 8-channel relay board**, wired straight to the Pi's GPIO pins with jumper wires. It's high-trigger: a pin going high turns its relay on.
 - **7 active zones** (zone 5 is unused). The zone-to-GPIO map came from the existing OpenSprinkler config and is in `PLAN.md`.
 - **No real-time clock.** Time comes from the internet after a power outage, and scheduled watering waits until the clock has synced.
-- **Touchscreen:** a ROADOM 10.1" 1024×600 HDMI panel with USB touch, ordered but not yet arrived.
+- **Touchscreen:** a ROADOM 10.1" 1024×600 HDMI panel with USB touch. Display and touch both work with the current image.
 
 ## Progress so far
 
@@ -28,12 +28,12 @@ OpenSprinkler on full Debian works, but it's a 64 GB general-purpose OS doing on
 |---|---|
 | 0. Back up OpenSprinkler | ✅ Settings, web UI export and a full SD card image saved locally (not in git) |
 | 1. Hardware inventory | ✅ Relay board, pin map, screen and time source all decided |
-| 2. Minimal image boots | 🟡 Image **builds** (68 MB); first boot on hobbes is next |
+| 2. Minimal image boots | 🟡 **Boots on hobbes**: Wi-Fi, SSH, time sync, display and touch work. Relay pin check is next |
 | 3. Zone daemon | ⬜ |
 | 4. Touch UI | ⬜ |
 | 5. Hardening | ⬜ |
 
-The first image includes Wi-Fi, SSH (key-only, as `root`), internet time with a saved clock for boots without a network, and command-line GPIO tools for testing relays by hand. Its boot config holds every zone relay off from the moment the Pi powers on.
+The first image includes Wi-Fi, SSH (key-only, as `root`), internet time with a saved clock for boots without a network, command-line GPIO tools for testing relays by hand, and the KMS display driver plus `modetest` and `evtest` for checking the screen. Its boot config holds every zone relay off from the moment the Pi powers on.
 
 ## How it's built
 
@@ -68,10 +68,10 @@ Not in git: `secrets/` (Wi-Fi password, SSH keys), `backup/` (OpenSprinkler back
 
 ## Next steps
 
-1. **Flash and boot** `out/sdcard.img` on a *second* SD card, with the valves' 24 V AC power disconnected. Check that no relay LED lights during boot.
-2. **Verify over SSH:** Wi-Fi, time sync, all zone pins low, then click each relay with `gpioset` to confirm the pin map matches the wiring. That completes Phase 2.
+1. ~~Flash and boot~~ ✅ Booted on hobbes; Wi-Fi, SSH, time sync, display and touch verified.
+2. **Check the relays:** with the valves' 24 V AC disconnected, power-cycle and check that no relay LED lights during boot, then click each relay with `gpioset` to confirm the pin map matches the wiring. That completes Phase 2.
 3. **Phase 3, zone daemon:** a small C or Rust service that owns the relays and enforces the safety rules: max run time, one zone at a time, watchdog, and no schedules until time is synced. It will import the two OpenSprinkler programs ("Weekly" and "Critical spots").
-4. **Phase 4, touch UI:** LVGL screens for the zone list, manual run, schedule editor and status, once the screen arrives.
+4. **Phase 4, touch UI:** LVGL screens for the zone list, manual run, schedule editor and status.
 5. **Phase 5, hardening:** read-only root, a separate `/data` partition, and A/B updates that roll back automatically.
 
 The original OpenSprinkler card stays untouched the whole time. Swapping it back in restores normal watering in about two minutes.

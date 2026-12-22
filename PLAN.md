@@ -6,8 +6,8 @@ Replace OpenSprinkler on **hobbes** (Raspberry Pi 3 Model B Plus Rev 1.4) with a
 
 - [x] Architecture chosen (below)
 - [x] Phase 0: Back up current OpenSprinkler setup
-- [x] Phase 1: Hardware inventory (screen to be checked with `lsusb`/`evtest` when it arrives)
-- [ ] Phase 2: Minimal image boots — image builds (`make image` → `out/sdcard.img`, 68 MB); not yet booted on hobbes
+- [x] Phase 1: Hardware inventory (screen confirmed working on 2026-12-21)
+- [ ] Phase 2: Minimal image boots — **booted on hobbes 2026-12-21**: Wi-Fi, SSH, time sync, display and touch all work. Left: confirm the relay pin map and the power-cycle LED check
 - [ ] Phase 3: Zone daemon
 - [ ] Phase 4: Touch UI
 - [ ] Phase 5: Hardening
@@ -15,7 +15,7 @@ Replace OpenSprinkler on **hobbes** (Raspberry Pi 3 Model B Plus Rev 1.4) with a
 ## Open questions (answer before Phase 2)
 
 1. **Relay board:** ~~OSPi or generic?~~ **Generic 8-channel opto-isolated relay board wired directly to GPIO** (see below). High-trigger; pin map below. ✅
-2. **Touchscreen:** **ROADOM 10.1" IPS, 1024×600, HDMI** (ordered 2026-12-10, not yet arrived). ✅ See *Touchscreen* below.
+2. **Touchscreen:** **ROADOM 10.1" IPS, 1024×600, HDMI** (arrived 2026-12-21, working). ✅ See *Touchscreen* below.
 3. **RTC:** **None, and not adding one.** Use NTP (chrony) after power loss; see safety rule 5. ✅
 
 ## Hardware findings
@@ -56,14 +56,16 @@ gpio=6,7,12,13,19,20,21=op,dl
 
 GPIO 6 and 7 have a **pull-up** at power-on (BCM 0–8 do), so they're weakly high until `config.txt` takes effect. The pull-up current (~60 µA) is almost certainly too weak to switch the optocouplers, but confirm during Phase 2 by power-cycling and watching the relay LEDs.
 
+**Never read zone pins with `gpioget`.** It turns the pin into an input, and GPIO 6 and 7 then float high through their pull-ups. Inspect pin state with `gpioinfo`, which changes nothing.
+
 ### Touchscreen
 
 ROADOM 10.1" IPS, 1024×600, HDMI video + USB touch ([Amazon B09XDK2FRR](https://www.amazon.com/dp/B09XDK2FRR)). Doesn't use the GPIO header, so no conflict with the relay wiring.
 
-Expected (confirm when it arrives):
-- **Video:** HDMI → `vc4-kms-v3d` DRM driver. If the screen's EDID is wrong, force 1024×600 with `hdmi_cvt` / a `video=` kernel argument.
-- **Touch:** USB HID → kernel `usbhid` + `hid-multitouch`, shows up as `/dev/input/eventN`. Run `lsusb` and `evtest` on arrival to get the controller ID and confirm.
-- **Power:** a 10.1" backlight can draw more than the Pi 3B+'s USB ports comfortably supply. Power the screen from its own 5 V supply if the Pi shows under-voltage warnings or the screen flickers.
+Confirmed on first boot (2026-12-21):
+- **Video:** HDMI → `vc4-kms-v3d` DRM driver. The EDID is correct: `HDMI-A-1` reports 1024×600 @ 60 Hz as its preferred mode, so no forced mode is needed. (If that ever changes, add `video=HDMI-A-1:1024x600@60` to `cmdline.txt`.)
+- **Touch:** USB HID `yldzkj USB2IIC_CTP_CONTROL`, ID `27c0:0818`, handled by `hid-multitouch`; shows up as `/dev/input/event0`.
+- **Power:** currently powered from the Pi's USB; no under-voltage warnings on first boot. A 10.1" backlight can draw more than the Pi 3B+'s USB ports comfortably supply, so recheck once relays are switching, and give the screen its own 5 V supply if the Pi shows under-voltage warnings or the screen flickers.
 - **UI layout:** design LVGL screens for 1024×600 landscape; big touch targets (≥ 60 px) for a wall-mounted screen.
 
 ### Current software on hobbes

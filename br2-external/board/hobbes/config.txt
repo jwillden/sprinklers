@@ -13,6 +13,14 @@ arm_64bit=1
 disable_overscan=1
 gpu_mem=64
 
+# Touchscreen: ROADOM 10.1" 1024x600 over HDMI (touch is USB HID, no config
+# needed here). Use the kernel's KMS display driver, which LVGL will draw
+# through, and let it read the panel's EDID rather than the firmware picking
+# a mode. If the EDID turns out wrong, force the mode in cmdline.txt with
+# video=HDMI-A-1:1024x600@60.
+dtoverlay=vc4-kms-v3d
+disable_fw_kms_setup=1
+
 # Serial console on the GPIO UART (pins 8/10); Bluetooth is not used.
 dtoverlay=disable-bt
 enable_uart=1
