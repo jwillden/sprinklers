@@ -1,0 +1,22 @@
+# Block addresses that keep guessing the hobbes sprinkler PIN.
+# Home network is never blocked. Blocks cover ports 80 and 443, so a
+# blocked address loses every site on plato.
+[DEFAULT]
+banaction = nftables-multiport
+banaction_allports = nftables-allports
+ignoreip = 127.0.0.1/8 ::1 192.168.1.0/24
+# Each repeat ban lasts longer, up to 4 weeks.
+bantime.increment = true
+bantime.maxtime = 4w
+
+[sshd]
+backend = systemd
+
+[hobbes-pin]
+enabled  = true
+port     = http,https
+filter   = hobbes-pin
+logpath  = /var/log/nginx/water.access.log
+maxretry = 5
+findtime = 1h
+bantime  = 1d

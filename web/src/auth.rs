@@ -8,9 +8,14 @@ use std::time::{Duration, Instant};
 
 use zoned::pin;
 
-/// Wrong PINs allowed before logins pause.
+/// Wrong PINs allowed before logins pause. After that every wrong PIN pauses
+/// logins again, each pause twice as long as the last (30 s, 1 min, 2 min,
+/// ... up to an hour), so guessing the PIN from the internet takes years.
+/// Only a correct PIN resets the count. Phones already logged in aren't
+/// affected by a pause.
 pub const MAX_FAILURES: u32 = 5;
 pub const LOCKOUT: Duration = Duration::from_secs(30);
+pub const MAX_LOCKOUT: Duration = Duration::from_secs(60 * 60);
 /// Oldest sessions are dropped past this many.
 pub const MAX_SESSIONS: usize = 20;
 
@@ -34,6 +39,12 @@ pub struct Auth {
     sessions: Vec<Session>,
     failures: u32,
     locked_until: Option<Instant>,
+}
+
+/// How long logins pause after the `failures`th wrong PIN in a row.
+pub fn lockout(failures: u32) -> Duration {
+    let doublings = failures.saturating_sub(MAX_FAILURES).min(16);
+    (LOCKOUT * 2u32.pow(doublings)).min(MAX_LOCKOUT)
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -66,13 +77,12 @@ impl Auth {
                 return Err(LoginError::Locked((until - now).as_secs() + 1));
             }
             self.locked_until = None;
-            self.failures = 0;
         }
         let pin = pin::read(&self.pin_path).ok_or(LoginError::NoPin)?;
         if attempt.trim() != pin {
             self.failures += 1;
             if self.failures >= MAX_FAILURES {
-                self.locked_until = Some(now + LOCKOUT);
+                self.locked_until = Some(now + lockout(self.failures));
             }
             return Err(LoginError::WrongPin);
         }
@@ -121,6 +131,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn lockouts_double_up_to_an_hour() {
+        assert_eq!(lockout(MAX_FAILURES), LOCKOUT);
+        assert_eq!(lockout(MAX_FAILURES + 1), LOCKOUT * 2);
+        assert_eq!(lockout(MAX_FAILURES + 3), LOCKOUT * 8);
+        assert_eq!(lockout(MAX_FAILURES + 7), MAX_LOCKOUT);
+        assert_eq!(lockout(u32::MAX), MAX_LOCKOUT);
+    }
+
+    #[test]
     fn logins() {
         let dir = std::env::temp_dir().join(format!("zoneweb-auth-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -143,14 +162,24 @@ mod tests {
             assert_eq!(auth.login(wrong, t0), Err(LoginError::WrongPin));
         }
         assert!(matches!(auth.login(&pin, t0), Err(LoginError::Locked(_))));
-        assert!(auth.login(&pin, t0 + LOCKOUT).is_ok());
+        // After the pause, one more wrong PIN pauses again, for twice as long.
+        let t1 = t0 + LOCKOUT;
+        assert_eq!(auth.login(wrong, t1), Err(LoginError::WrongPin));
+        assert!(matches!(auth.login(&pin, t1 + LOCKOUT), Err(LoginError::Locked(_))));
+        assert!(auth.login(&pin, t1 + LOCKOUT * 2).is_ok());
+        // A correct PIN resets the count: five more tries before a pause.
+        let t2 = t1 + LOCKOUT * 2;
+        for _ in 0..MAX_FAILURES - 1 {
+            assert_eq!(auth.login(wrong, t2), Err(LoginError::WrongPin));
+        }
+        assert!(auth.login(&pin, t2).is_ok());
 
         // A new PIN logs every phone out.
         pin::replace(&pin_path).unwrap();
         assert!(!auth.check(&token));
 
         let new_pin = pin::read(&pin_path).unwrap();
-        let token = auth.login(&new_pin, t0 + LOCKOUT).unwrap();
+        let token = auth.login(&new_pin, t2).unwrap();
         auth.logout(&token);
         assert!(!auth.check(&token));
         std::fs::remove_dir_all(&dir).unwrap();

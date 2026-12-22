@@ -91,6 +91,14 @@ fn route(req: &Request, auth: &Mutex<Auth>, peer: &str) -> Response {
 }
 
 fn login(req: &Request, auth: &Mutex<Auth>, peer: &str) -> Response {
+    // Through the nginx proxy on plato, the real address is in X-Real-IP.
+    // Only used for the log, so it doesn't matter that it could be faked.
+    let who = match req.header("x-real-ip") {
+        Some(ip) => format!("{ip} (via {peer})"),
+        None => peer.to_string(),
+    };
+    // Over https (through the proxy) the cookie must never go out over http.
+    let secure = if req.header("x-forwarded-proto") == Some("https") { "; Secure" } else { "" };
     let pin = serde_json::from_slice::<serde_json::Value>(&req.body)
         .ok()
         .and_then(|v| v["pin"].as_str().map(String::from))
@@ -98,20 +106,21 @@ fn login(req: &Request, auth: &Mutex<Auth>, peer: &str) -> Response {
     let result = auth.lock().unwrap().login(&pin, Instant::now());
     match result {
         Ok(token) => {
-            eprintln!("zoneweb: phone logged in from {peer}");
+            eprintln!("zoneweb: phone logged in from {who}");
             let mut r = Response::json(200, r#"{"ok":true}"#);
             r.headers.push((
                 "Set-Cookie",
-                format!("{COOKIE}={token}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict"),
+                format!("{COOKIE}={token}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict{secure}"),
             ));
             r
         }
         Err(LoginError::WrongPin) => {
-            eprintln!("zoneweb: wrong PIN from {peer}");
+            eprintln!("zoneweb: wrong PIN from {who}");
             Response::error(401, "Wrong PIN")
         }
         Err(LoginError::Locked(secs)) => {
-            Response::error(429, &format!("Too many wrong PINs. Try again in {secs} seconds."))
+            let wait = if secs > 90 { format!("{} minutes", secs.div_ceil(60)) } else { format!("{secs} seconds") };
+            Response::error(429, &format!("Too many wrong PINs. Try again in {wait}."))
         }
         Err(LoginError::NoPin) => Response::error(500, "No PIN is set up on hobbes"),
     }

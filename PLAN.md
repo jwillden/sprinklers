@@ -24,9 +24,14 @@ passes it to `zoned` over `/run/zoned.sock`.
 - Login is a PIN (4-8 digits) kept in `/data/sprinkler/web-pin`. The touch
   screen shows it under Settings -> Phone access and can make a new random one,
   which logs every phone out. A login lasts a year (HttpOnly, SameSite=Strict
-  cookie); 5 wrong PINs lock logins for 30 s.
+  cookie, Secure over https).
 - Every API request must carry `X-Hobbes: 1`, so other web pages can't send
   commands through a logged-in phone's browser.
+- From the internet: https://water.anthemapps.com and
+  https://water.jaredwillden.com go through nginx on plato, which also runs
+  fail2ban to block addresses that keep guessing. See `docs/plato/`.
+  zoneweb's lockout grows with each wrong PIN past 5 (30 s doubling to an
+  hour) and resets only on a correct PIN.
 - `mdnsd` announces `hobbes.local`. It starts before Wi-Fi has an address and
   then mistakes its own announcements for another "hobbes", so a udhcpc hook
   restarts it once the address arrives.
