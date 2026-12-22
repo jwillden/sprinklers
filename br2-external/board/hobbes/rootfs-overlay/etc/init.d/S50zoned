@@ -1,0 +1,35 @@
+#!/bin/sh
+# Zone daemon: the only program that switches the relays (PLAN.md, Phase 3).
+# It arms the hardware watchdog; stopping it cleanly here disarms it.
+
+DAEMON=/usr/bin/zoned
+PIDFILE=/run/zoned.pid
+DATA=/data/sprinkler
+
+start() {
+	printf "Starting zoned: "
+	mkdir -p $DATA
+	# First boot: start from the shipped programs (all disabled).
+	[ -f $DATA/programs.json ] || cp /etc/sprinkler/programs.json $DATA/programs.json
+	start-stop-daemon -S -q -b -m -p $PIDFILE -x $DAEMON && echo "OK" || echo "FAIL"
+}
+
+stop() {
+	printf "Stopping zoned: "
+	start-stop-daemon -K -q -p $PIDFILE -x $DAEMON -s TERM
+	# Wait for it to turn every zone off and disarm the watchdog.
+	i=0
+	while [ -f $PIDFILE ] && kill -0 "$(cat $PIDFILE)" 2>/dev/null && [ $i -lt 50 ]; do
+		sleep 0.1
+		i=$((i + 1))
+	done
+	rm -f $PIDFILE
+	echo "OK"
+}
+
+case "$1" in
+	start) start ;;
+	stop) stop ;;
+	restart|reload) stop; start ;;
+	*) echo "Usage: $0 {start|stop|restart}"; exit 1 ;;
+esac

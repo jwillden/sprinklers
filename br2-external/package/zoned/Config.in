@@ -1,0 +1,7 @@
+config BR2_PACKAGE_ZONED
+	bool "zoned"
+	depends on BR2_PACKAGE_HOST_RUSTC_TARGET_ARCH_SUPPORTS
+	select BR2_PACKAGE_HOST_RUSTC
+	help
+	  Zone daemon for the hobbes sprinkler controller, and the
+	  zonectl command-line client. Source: zoned/ in this repo.

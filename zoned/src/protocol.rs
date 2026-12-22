@@ -1,0 +1,20 @@
+//! Requests on the control socket: one JSON object per line, answered with
+//! one JSON object per line that always has "ok": true or false.
+//!
+//! {"cmd":"status"}
+//! {"cmd":"run","zone":3,"seconds":600}   stop anything running, run zone 3
+//! {"cmd":"stop"}                         everything off, queue cleared
+//! {"cmd":"reload"}                       re-read programs.json
+
+use serde::{Deserialize, Serialize};
+
+pub const SOCKET: &str = "/run/zoned.sock";
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(tag = "cmd", rename_all = "lowercase", deny_unknown_fields)]
+pub enum Request {
+    Status,
+    Run { zone: u8, seconds: u64 },
+    Stop,
+    Reload,
+}

@@ -8,7 +8,7 @@ Replace OpenSprinkler on **hobbes** (Raspberry Pi 3 Model B Plus Rev 1.4) with a
 - [x] Phase 0: Back up current OpenSprinkler setup
 - [x] Phase 1: Hardware inventory (screen confirmed working on 2026-12-21)
 - [x] Phase 2: Minimal image boots — done 2026-12-21: Wi-Fi, SSH, time sync, display and touch work; no relay lights during boot; every zone's relay clicks on the expected channel
-- [ ] Phase 3: Zone daemon
+- [ ] Phase 3: Zone daemon — `zoned` (Rust) written and running on hobbes 2026-12-21: relays, one-zone-at-a-time, 60-minute cap, watchdog, clock-sync gate, schedules, control socket and `zonectl`. Left: live safety tests (manual run, stop, crash → watchdog reset)
 - [ ] Phase 4: Touch UI
 - [ ] Phase 5: Hardening
 
@@ -80,7 +80,7 @@ Confirmed on first boot (2026-12-21):
 | Layer | Choice | Why |
 |---|---|---|
 | Distro build | **Buildroot** (`raspberrypi3_64_defconfig`) | ~30–60 MB image, fast boot. Yocto is overkill for one board; Pi OS Lite isn't a custom distro. |
-| Relay control | **Zone daemon** in C or Rust using `libgpiod` | Separate from the UI so a UI crash can never leave a valve open. |
+| Relay control | **Zone daemon** (`zoned/`, Rust) using the GPIO character device (`gpiocdev` crate) | Separate from the UI so a UI crash can never leave a valve open. |
 | Touch UI | **LVGL** on DRM/fbdev, evdev for touch | No X11, Wayland or browser; ~10 MB RAM vs 300 MB+ for a Chromium kiosk. |
 | Time | `chrony` (NTP) + `fake-hwclock`-style timestamp saved to `/data`; no RTC | Schedules need correct time after a power outage; the saved timestamp keeps the clock roughly right until NTP syncs. |
 | Storage | Read-only root filesystem + small `/data` partition | Survives power loss without SD corruption. |

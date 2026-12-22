@@ -1,0 +1,209 @@
+//! zoned: the only program that switches hobbes's relays.
+//!
+//! Start-up order matters: claim the relay lines (all off) first, then arm
+//! the watchdog, then open the control socket. Any relay error is fatal: the
+//! process exits without disarming the watchdog, so the board resets and
+//! config.txt holds every relay off.
+
+use std::io::{BufRead, BufReader, ErrorKind, Write};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde_json::{json, Value};
+use signal_hook::consts::{SIGINT, SIGTERM};
+
+use zoned::controller::{self, Controller, Run, Source};
+use zoned::protocol::{Request, SOCKET};
+use zoned::relays::GpioRelays;
+use zoned::schedule::{Schedule, Scheduler};
+use zoned::watchdog::Watchdog;
+use zoned::zones::ZONES;
+use zoned::{error, info, timesync, warn, Result};
+
+const CHIP: &str = "/dev/gpiochip0";
+const WATCHDOG: &str = "/dev/watchdog";
+/// The BCM2835 watchdog's maximum is about 15 s.
+const WATCHDOG_TIMEOUT_SECS: libc::c_int = 15;
+const PROGRAMS: &str = "/data/sprinkler/programs.json";
+const TICK: Duration = Duration::from_millis(200);
+
+struct Daemon {
+    ctl: Controller<GpioRelays>,
+    schedule: Schedule,
+    scheduler: Scheduler,
+    synced: bool,
+    /// A relay error seen while handling a request; ends the main loop.
+    fatal: Option<zoned::Error>,
+}
+
+fn main() {
+    zoned::log::init();
+    if let Err(e) = run() {
+        error!("fatal: {e}");
+        std::process::exit(1);
+    }
+}
+
+fn load_schedule() -> Schedule {
+    match Schedule::load(Path::new(PROGRAMS)) {
+        Ok(s) => {
+            info!("loaded {} programs from {PROGRAMS}", s.programs.len());
+            s
+        }
+        Err(e) => {
+            error!("{PROGRAMS}: {e}. No scheduled runs until it's fixed and reloaded.");
+            Schedule::default()
+        }
+    }
+}
+
+fn run() -> Result<()> {
+    let relays = GpioRelays::open(CHIP)?;
+    let mut d = Daemon {
+        ctl: Controller::new(relays, Instant::now())?,
+        schedule: load_schedule(),
+        scheduler: Scheduler::new(),
+        synced: false,
+        fatal: None,
+    };
+    let mut wd = Watchdog::open(WATCHDOG, WATCHDOG_TIMEOUT_SECS)?;
+
+    let _ = std::fs::remove_file(SOCKET);
+    let listener = UnixListener::bind(SOCKET)?;
+    listener.set_nonblocking(true)?;
+
+    let term = Arc::new(AtomicBool::new(false));
+    for sig in [SIGTERM, SIGINT] {
+        signal_hook::flag::register(sig, Arc::clone(&term))?;
+    }
+    let tz = jiff::tz::TimeZone::system();
+    info!("started; time zone {}", tz.iana_name().unwrap_or("unknown (using UTC)"));
+
+    while !term.load(Ordering::Relaxed) {
+        wd.feed()?;
+        let now = Instant::now();
+
+        loop {
+            match listener.accept() {
+                Ok((stream, _)) => handle_client(&mut d, stream, now),
+                Err(e) if e.kind() == ErrorKind::WouldBlock => break,
+                Err(e) => {
+                    warn!("accept: {e}");
+                    break;
+                }
+            }
+        }
+        if let Some(e) = d.fatal.take() {
+            return Err(e);
+        }
+
+        let synced = timesync::kernel_clock_synced();
+        if synced != d.synced {
+            info!("{}", if synced { "clock synced: schedules active" } else { "clock not synced: schedules paused" });
+            d.synced = synced;
+        }
+        if synced {
+            let t = jiff::Zoned::now();
+            let minute = t.hour() as u16 * 60 + t.minute() as u16;
+            let date = (t.year(), t.month(), t.day());
+            for run in d.scheduler.due(&d.schedule, date, t.weekday(), minute) {
+                if let Err(e) = d.ctl.enqueue(run) {
+                    warn!("scheduled run skipped: {e}");
+                }
+            }
+        }
+
+        d.ctl.tick(now)?;
+        thread::sleep(TICK);
+    }
+
+    info!("stopping: turning every zone off");
+    d.ctl.stop_all(Instant::now())?;
+    drop(d);
+    wd.disarm();
+    let _ = std::fs::remove_file(SOCKET);
+    Ok(())
+}
+
+fn handle_client(d: &mut Daemon, stream: UnixStream, now: Instant) {
+    let _ = stream.set_nonblocking(false);
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(1)));
+    let mut line = String::new();
+    match BufReader::new(&stream).read_line(&mut line) {
+        Ok(0) => return,
+        Ok(_) => {}
+        Err(e) => {
+            warn!("client read: {e}");
+            return;
+        }
+    }
+    let reply = match serde_json::from_str::<Request>(&line) {
+        Ok(req) => handle(d, req, now),
+        Err(e) => json!({ "ok": false, "error": format!("bad request: {e}") }),
+    };
+    let _ = writeln!(&stream, "{reply}");
+}
+
+fn handle(d: &mut Daemon, req: Request, now: Instant) -> Value {
+    let reply: std::result::Result<Value, String> = match req {
+        Request::Status => Ok(status(d, now)),
+        Request::Run { zone, seconds } => {
+            match controller::validate(zone, Duration::from_secs(seconds)) {
+                Err(e) => Err(e.to_string()),
+                Ok(duration) => {
+                    info!("manual run requested: zone {zone}, {}s", duration.as_secs());
+                    let run = Run { zone, duration, source: Source::Manual };
+                    match d.ctl.run_now(run, now) {
+                        Ok(()) => Ok(status(d, now)),
+                        Err(e) => {
+                            let msg = e.to_string();
+                            d.fatal = Some(e);
+                            Err(msg)
+                        }
+                    }
+                }
+            }
+        }
+        Request::Stop => {
+            info!("stop requested");
+            match d.ctl.stop_all(now) {
+                Ok(()) => Ok(status(d, now)),
+                Err(e) => {
+                    let msg = e.to_string();
+                    d.fatal = Some(e);
+                    Err(msg)
+                }
+            }
+        }
+        Request::Reload => match Schedule::load(Path::new(PROGRAMS)) {
+            Ok(s) => {
+                info!("reloaded {} programs", s.programs.len());
+                d.schedule = s;
+                Ok(status(d, now))
+            }
+            Err(e) => Err(format!("{PROGRAMS}: {e} (kept the previous programs)")),
+        },
+    };
+    match reply {
+        Ok(mut v) => {
+            v["ok"] = true.into();
+            v
+        }
+        Err(e) => json!({ "ok": false, "error": e }),
+    }
+}
+
+fn status(d: &Daemon, now: Instant) -> Value {
+    json!({
+        "time_synced": d.synced,
+        "local_time": jiff::Zoned::now().strftime("%Y-%m-%d %H:%M:%S %Z").to_string(),
+        "zones": ZONES.iter().map(|z| json!({ "zone": z.number, "name": z.name })).collect::<Vec<_>>(),
+        "running": d.ctl.status(now),
+        "programs": d.schedule.programs,
+    })
+}

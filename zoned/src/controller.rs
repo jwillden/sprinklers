@@ -1,0 +1,235 @@
+//! Runs zones one at a time from a queue, with every run capped at MAX_RUN.
+//! All timing uses `Instant` (CLOCK_MONOTONIC), so a wall-clock jump can never
+//! stretch a run (safety rule 5).
+
+use std::collections::VecDeque;
+use std::time::{Duration, Instant};
+
+use serde::Serialize;
+
+use crate::relays::Relays;
+use crate::zones::{self, MAX_RUN, ZONE_GAP};
+use crate::{info, Result};
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "kind", content = "program", rename_all = "lowercase")]
+pub enum Source {
+    Manual,
+    Program(String),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Run {
+    pub zone: u8,
+    pub duration: Duration,
+    pub source: Source,
+}
+
+#[derive(Debug, Serialize)]
+pub struct RunStatus {
+    pub zone: u8,
+    pub name: &'static str,
+    pub source: Source,
+    pub seconds: u64,
+    pub remaining_seconds: Option<u64>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Status {
+    pub active: Option<RunStatus>,
+    pub queue: Vec<RunStatus>,
+}
+
+struct Active {
+    run: Run,
+    ends: Instant,
+}
+
+pub struct Controller<R: Relays> {
+    relays: R,
+    active: Option<Active>,
+    queue: VecDeque<Run>,
+    /// No zone may start before this (the gap after the last one closed).
+    not_before: Instant,
+}
+
+/// Check a requested run and cut its duration to MAX_RUN.
+pub fn validate(zone: u8, duration: Duration) -> Result<Duration> {
+    zones::zone(zone).ok_or_else(|| format!("no such zone {zone}"))?;
+    if duration.is_zero() {
+        return Err("duration must be more than zero".into());
+    }
+    Ok(duration.min(MAX_RUN))
+}
+
+impl<R: Relays> Controller<R> {
+    pub fn new(mut relays: R, now: Instant) -> Result<Self> {
+        relays.set_active(None)?;
+        Ok(Controller { relays, active: None, queue: VecDeque::new(), not_before: now })
+    }
+
+    /// Manual run: stop whatever is running or queued, then run this zone.
+    pub fn run_now(&mut self, mut run: Run, now: Instant) -> Result<()> {
+        run.duration = validate(run.zone, run.duration)?;
+        self.stop_all(now)?;
+        self.queue.push_back(run);
+        self.tick(now)
+    }
+
+    /// Add a run to the end of the queue (scheduled programs).
+    pub fn enqueue(&mut self, mut run: Run) -> Result<()> {
+        run.duration = validate(run.zone, run.duration)?;
+        self.queue.push_back(run);
+        Ok(())
+    }
+
+    /// Turn everything off and clear the queue.
+    pub fn stop_all(&mut self, now: Instant) -> Result<()> {
+        self.queue.clear();
+        if let Some(a) = self.active.take() {
+            info!("zone {} off (stopped)", a.run.zone);
+            self.not_before = now + ZONE_GAP;
+        }
+        self.relays.set_active(None)
+    }
+
+    /// Advance: end a finished run, then start the next one after the gap.
+    pub fn tick(&mut self, now: Instant) -> Result<()> {
+        if let Some(a) = &self.active {
+            if now >= a.ends {
+                info!("zone {} off (done)", a.run.zone);
+                self.active = None;
+                self.relays.set_active(None)?;
+                self.not_before = now + ZONE_GAP;
+            }
+        }
+        if self.active.is_none() && now >= self.not_before {
+            if let Some(run) = self.queue.pop_front() {
+                self.relays.set_active(Some(run.zone))?;
+                info!("zone {} on for {}s ({:?})", run.zone, run.duration.as_secs(), run.source);
+                let ends = now + run.duration;
+                self.active = Some(Active { run, ends });
+            }
+        }
+        Ok(())
+    }
+
+    pub fn active_zone(&self) -> Option<u8> {
+        self.active.as_ref().map(|a| a.run.zone)
+    }
+
+    pub fn status(&self, now: Instant) -> Status {
+        let describe = |run: &Run, remaining: Option<Duration>| RunStatus {
+            zone: run.zone,
+            name: zones::zone(run.zone).map_or("?", |z| z.name),
+            source: run.source.clone(),
+            seconds: run.duration.as_secs(),
+            remaining_seconds: remaining.map(|d| d.as_secs()),
+        };
+        Status {
+            active: self
+                .active
+                .as_ref()
+                .map(|a| describe(&a.run, Some(a.ends.saturating_duration_since(now)))),
+            queue: self.queue.iter().map(|r| describe(r, None)).collect(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Records every relay state it is asked for.
+    #[derive(Default)]
+    struct Fake {
+        history: Vec<Option<u8>>,
+    }
+    impl Relays for Fake {
+        fn set_active(&mut self, zone: Option<u8>) -> Result<()> {
+            self.history.push(zone);
+            Ok(())
+        }
+    }
+
+    fn run(zone: u8, secs: u64) -> Run {
+        Run { zone, duration: Duration::from_secs(secs), source: Source::Manual }
+    }
+
+    fn secs(s: u64) -> Duration {
+        Duration::from_secs(s)
+    }
+
+    #[test]
+    fn starts_with_everything_off() {
+        let c = Controller::new(Fake::default(), Instant::now()).unwrap();
+        assert_eq!(c.relays.history, vec![None]);
+        assert_eq!(c.active_zone(), None);
+    }
+
+    #[test]
+    fn runs_queue_in_order_with_gap() {
+        let t0 = Instant::now();
+        let mut c = Controller::new(Fake::default(), t0).unwrap();
+        c.enqueue(run(1, 10)).unwrap();
+        c.enqueue(run(3, 5)).unwrap();
+        c.tick(t0).unwrap();
+        assert_eq!(c.active_zone(), Some(1));
+        c.tick(t0 + secs(9)).unwrap();
+        assert_eq!(c.active_zone(), Some(1));
+        c.tick(t0 + secs(10)).unwrap();
+        assert_eq!(c.active_zone(), None, "gap before next zone");
+        c.tick(t0 + secs(11)).unwrap();
+        assert_eq!(c.active_zone(), Some(3));
+        c.tick(t0 + secs(16)).unwrap();
+        assert_eq!(c.active_zone(), None);
+        assert_eq!(c.relays.history, vec![None, Some(1), None, Some(3), None]);
+    }
+
+    #[test]
+    fn caps_run_time() {
+        let t0 = Instant::now();
+        let mut c = Controller::new(Fake::default(), t0).unwrap();
+        c.run_now(run(2, 10 * 3600), t0).unwrap();
+        assert_eq!(c.status(t0).active.unwrap().seconds, MAX_RUN.as_secs());
+        c.tick(t0 + MAX_RUN).unwrap();
+        assert_eq!(c.active_zone(), None);
+    }
+
+    #[test]
+    fn rejects_bad_zone_and_zero_duration() {
+        let t0 = Instant::now();
+        let mut c = Controller::new(Fake::default(), t0).unwrap();
+        assert!(c.run_now(run(5, 60), t0).is_err(), "zone 5 is unused");
+        assert!(c.run_now(run(9, 60), t0).is_err());
+        assert!(c.enqueue(run(1, 0)).is_err());
+        assert_eq!(c.relays.history, vec![None]);
+    }
+
+    #[test]
+    fn manual_run_replaces_current_run_and_queue() {
+        let t0 = Instant::now();
+        let mut c = Controller::new(Fake::default(), t0).unwrap();
+        c.enqueue(run(1, 60)).unwrap();
+        c.enqueue(run(2, 60)).unwrap();
+        c.tick(t0).unwrap();
+        c.run_now(run(4, 30), t0 + secs(5)).unwrap();
+        assert_eq!(c.active_zone(), None, "waits for the gap");
+        c.tick(t0 + secs(6)).unwrap();
+        assert_eq!(c.active_zone(), Some(4));
+        assert!(c.status(t0).queue.is_empty());
+    }
+
+    #[test]
+    fn stop_turns_everything_off() {
+        let t0 = Instant::now();
+        let mut c = Controller::new(Fake::default(), t0).unwrap();
+        c.enqueue(run(1, 60)).unwrap();
+        c.enqueue(run(2, 60)).unwrap();
+        c.tick(t0).unwrap();
+        c.stop_all(t0 + secs(1)).unwrap();
+        c.tick(t0 + secs(100)).unwrap();
+        assert_eq!(c.active_zone(), None);
+        assert_eq!(c.relays.history.last(), Some(&None));
+    }
+}

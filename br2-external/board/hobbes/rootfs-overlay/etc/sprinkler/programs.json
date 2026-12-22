@@ -1,0 +1,30 @@
+{
+  "programs": [
+    {
+      "name": "Weekly",
+      "enabled": false,
+      "days": ["mon", "thu"],
+      "start_times": ["04:00"],
+      "zones": [
+        { "zone": 1, "minutes": 20 },
+        { "zone": 2, "minutes": 30 },
+        { "zone": 3, "minutes": 30 },
+        { "zone": 4, "minutes": 40 },
+        { "zone": 6, "minutes": 30 },
+        { "zone": 7, "minutes": 15 },
+        { "zone": 8, "minutes": 40 }
+      ]
+    },
+    {
+      "name": "Critical spots",
+      "enabled": false,
+      "days": ["tue", "wed", "fri", "sat", "sun"],
+      "start_times": ["22:00"],
+      "zones": [
+        { "zone": 1, "minutes": 10 },
+        { "zone": 3, "minutes": 10 },
+        { "zone": 6, "minutes": 10 }
+      ]
+    }
+  ]
+}
