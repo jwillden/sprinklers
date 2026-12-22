@@ -103,6 +103,8 @@ export component Stepper inherits VerticalLayout {
     in property <int> minimum: 0;
     in property <int> maximum;
     in property <bool> pad;
+    in property <int> step: 1;
+    in property <string> suffix;
     in-out property <int> value;
 
     width: 170px;
@@ -118,7 +120,7 @@ export component Stepper inherits VerticalLayout {
     RepeatButton {
         text: "+";
         enabled: root.value < root.maximum;
-        step => { root.value = Math.min(root.maximum, root.value + 1); }
+        step => { root.value = Math.min(root.maximum, root.value + root.step); }
     }
 
     Rectangle {
@@ -131,8 +133,8 @@ export component Stepper inherits VerticalLayout {
         Text {
             width: parent.width;
             height: parent.height;
-            text: (root.pad && root.value < 10 ? "0" : "") + root.value;
-            font-size: 64px;
+            text: (root.pad && root.value < 10 ? "0" : "") + root.value + root.suffix;
+            font-size: root.suffix == "" ? 64px : 52px;
             font-weight: 700;
             color: Colors.text;
             horizontal-alignment: center;
@@ -143,7 +145,7 @@ export component Stepper inherits VerticalLayout {
     RepeatButton {
         text: "−";
         enabled: root.value > root.minimum;
-        step => { root.value = Math.max(root.minimum, root.value - 1); }
+        step => { root.value = Math.max(root.minimum, root.value - root.step); }
     }
 }
 
@@ -192,5 +194,37 @@ export component Overlay inherits Rectangle {
         border-color: Colors.border;
 
         @children
+    }
+}
+
+// A page title with a back button on the left.
+export component Header inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> back-text;
+    callback back();
+
+    height: 64px;
+    spacing: 16px;
+
+    BigButton {
+        width: 170px;
+        text: root.back-text;
+        activated => { root.back(); }
+    }
+
+    Text {
+        horizontal-stretch: 1;
+        text: root.title;
+        font-size: 32px;
+        font-weight: 700;
+        color: Colors.text;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    // Balances the back button so the title stays centered.
+    Rectangle {
+        width: 170px;
     }
 }

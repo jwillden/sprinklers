@@ -1,5 +1,5 @@
 // Run log: a list of program and manual runs, and one run's zones.
-import { Colors, BigButton } from "widgets.slint";
+import { Colors, BigButton, Header } from "widgets.slint";
 
 export struct LogRow {
     title: string,     // "Weekly" or "Manual run"
@@ -15,37 +15,6 @@ export struct LogZone {
     outcome: string,   // "Done", "Stopped", "Skipped", "Cut off", "Running", "Waiting"
     problem: bool,
     running: bool,
-}
-
-component Header inherits HorizontalLayout {
-    in property <string> title;
-    in property <string> back-text;
-    callback back();
-
-    height: 64px;
-    spacing: 16px;
-
-    BigButton {
-        width: 170px;
-        text: root.back-text;
-        activated => { root.back(); }
-    }
-
-    Text {
-        horizontal-stretch: 1;
-        text: root.title;
-        font-size: 32px;
-        font-weight: 700;
-        color: Colors.text;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-        overflow: elide;
-    }
-
-    // Balances the back button so the title stays centered.
-    Rectangle {
-        width: 170px;
-    }
 }
 
 export component LogList inherits Rectangle {

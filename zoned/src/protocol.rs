@@ -7,6 +7,8 @@
 //! {"cmd":"reload"}                       re-read programs.json
 //! {"cmd":"save_programs","programs":[...]}  check, save and use these programs
 //! {"cmd":"history"}                      status, plus the run log (newest first)
+//! {"cmd":"set_rain_delay","days":2}      skip scheduled runs for 2 days (0 = off)
+//! {"cmd":"set_seasonal","percent":70}    scale program run times to 70%
 
 use serde::{Deserialize, Serialize};
 
@@ -23,4 +25,6 @@ pub enum Request {
     Reload,
     SavePrograms { programs: Vec<Program> },
     History,
+    SetRainDelay { days: u32 },
+    SetSeasonal { percent: u32 },
 }

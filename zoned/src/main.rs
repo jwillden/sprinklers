@@ -21,8 +21,9 @@ use zoned::history::History;
 use zoned::protocol::{Request, SOCKET};
 use zoned::relays::GpioRelays;
 use zoned::schedule::{Schedule, Scheduler};
+use zoned::settings::Settings;
 use zoned::watchdog::Watchdog;
-use zoned::zones::ZONES;
+use zoned::zones::{MAX_RUN, ZONES};
 use zoned::{error, info, timesync, warn, Result};
 
 const CHIP: &str = "/dev/gpiochip0";
@@ -31,6 +32,7 @@ const WATCHDOG: &str = "/dev/watchdog";
 const WATCHDOG_TIMEOUT_SECS: libc::c_int = 15;
 const PROGRAMS: &str = "/data/sprinkler/programs.json";
 const HISTORY: &str = "/data/sprinkler/history.json";
+const SETTINGS: &str = "/data/sprinkler/settings.json";
 const TICK: Duration = Duration::from_millis(200);
 
 struct Daemon {
@@ -38,6 +40,7 @@ struct Daemon {
     schedule: Schedule,
     scheduler: Scheduler,
     history: History,
+    settings: Settings,
     synced: bool,
     /// A relay error seen while handling a request; ends the main loop.
     fatal: Option<zoned::Error>,
@@ -71,6 +74,7 @@ fn run() -> Result<()> {
         schedule: load_schedule(),
         scheduler: Scheduler::new(),
         history: History::load(Path::new(HISTORY)),
+        settings: Settings::load(Path::new(SETTINGS)),
         synced: false,
         fatal: None,
     };
@@ -123,11 +127,21 @@ fn run() -> Result<()> {
                 }
             });
             // One run-log entry per program.
+            let rain_delay = d.settings.rain_delay_at(t.timestamp().as_second()).is_some();
+            let percent = d.settings.seasonal_percent;
             while !due.is_empty() {
                 let source = due[0].source.clone();
                 let n = due.iter().take_while(|r| r.source == source).count();
                 let mut runs: Vec<Run> = due.drain(..n).collect();
-                d.history.open(source, &mut runs, &local_now());
+                if rain_delay {
+                    info!("{source:?}: skipped (rain delay)");
+                    d.history.skipped(source, &mut runs, &local_now(), "rain delay");
+                    continue;
+                }
+                for r in &mut runs {
+                    r.duration = d.settings.scale(r.duration).clamp(Duration::from_secs(1), MAX_RUN);
+                }
+                d.history.open(source, &mut runs, &local_now(), (percent != 100).then_some(percent));
                 for run in runs {
                     d.ctl.enqueue(run)?;
                 }
@@ -180,7 +194,7 @@ fn handle(d: &mut Daemon, req: Request, now: Instant) -> Value {
                     // Log what this replaces first, so the log reads in order.
                     let _ = d.ctl.stop_all(now);
                     log_events(d);
-                    d.history.open(Source::Manual, &mut runs, &local_now());
+                    d.history.open(Source::Manual, &mut runs, &local_now(), None);
                     let [run] = runs;
                     match d.ctl.run_now(run, now) {
                         Ok(()) => Ok(status(d, now)),
@@ -197,6 +211,29 @@ fn handle(d: &mut Daemon, req: Request, now: Instant) -> Value {
             let mut v = status(d, now);
             v["history"] = json!(d.history.entries());
             Ok(v)
+        }
+        Request::SetRainDelay { days } => {
+            let mut s = d.settings.clone();
+            let unix_now = jiff::Timestamp::now().as_second();
+            match s.set_rain_delay(days, unix_now).and_then(|()| s.save(Path::new(SETTINGS))) {
+                Ok(()) => {
+                    info!("rain delay {}", if days == 0 { "off".to_string() } else { format!("{days} days") });
+                    d.settings = s;
+                    Ok(status(d, now))
+                }
+                Err(e) => Err(format!("rain delay not set: {e}")),
+            }
+        }
+        Request::SetSeasonal { percent } => {
+            let mut s = d.settings.clone();
+            match s.set_seasonal(percent).and_then(|()| s.save(Path::new(SETTINGS))) {
+                Ok(()) => {
+                    info!("seasonal adjustment {percent}%");
+                    d.settings = s;
+                    Ok(status(d, now))
+                }
+                Err(e) => Err(format!("seasonal adjustment not set: {e}")),
+            }
         }
         Request::Stop => {
             info!("stop requested");
@@ -252,8 +289,14 @@ fn log_events(d: &mut Daemon) {
 }
 
 fn status(d: &Daemon, now: Instant) -> Value {
+    let rain_delay_until = d.settings.rain_delay_at(jiff::Timestamp::now().as_second()).and_then(|ts| {
+        let t = jiff::Timestamp::from_second(ts).ok()?;
+        Some(t.to_zoned(jiff::tz::TimeZone::system()).strftime("%Y-%m-%d %H:%M:%S").to_string())
+    });
     json!({
         "history_rev": d.history.rev,
+        "seasonal_percent": d.settings.seasonal_percent,
+        "rain_delay_until": rain_delay_until,
         "time_synced": d.synced,
         "local_time": jiff::Zoned::now().strftime("%Y-%m-%d %H:%M:%S %Z").to_string(),
         "zones": ZONES.iter().map(|z| json!({ "zone": z.number, "name": z.name })).collect::<Vec<_>>(),

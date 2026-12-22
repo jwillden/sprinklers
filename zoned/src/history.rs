@@ -50,6 +50,12 @@ pub struct Entry {
     /// Local time the runs were queued, "2026-12-21 04:00:00".
     pub queued: String,
     pub zones: Vec<ZoneRun>,
+    /// The seasonal adjustment the times were scaled by, if not 100%.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub percent: Option<u32>,
+    /// Why the whole run was skipped ("rain delay").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 #[derive(Default)]
@@ -97,7 +103,18 @@ impl History {
     }
 
     /// Start an entry for runs about to be queued, and tag them with its id.
-    pub fn open(&mut self, source: Source, runs: &mut [Run], now: &str) -> u64 {
+    /// `percent` is the seasonal adjustment already applied to the runs.
+    pub fn open(&mut self, source: Source, runs: &mut [Run], now: &str, percent: Option<u32>) -> u64 {
+        self.add(source, runs, now, percent, None)
+    }
+
+    /// Record runs that came due but weren't run, and why.
+    pub fn skipped(&mut self, source: Source, runs: &mut [Run], now: &str, note: &str) -> u64 {
+        self.add(source, runs, now, None, Some(note.to_string()))
+    }
+
+    fn add(&mut self, source: Source, runs: &mut [Run], now: &str, percent: Option<u32>, note: Option<String>) -> u64 {
+        let state = if note.is_some() { State::Skipped } else { State::Waiting };
         let id = self.next_id;
         self.next_id += 1;
         let zones = runs
@@ -110,11 +127,11 @@ impl History {
                     planned_seconds: r.duration.as_secs(),
                     ran_seconds: 0,
                     started: None,
-                    state: State::Waiting,
+                    state,
                 }
             })
             .collect();
-        self.entries.push_back(Entry { id, source, queued: now.to_string(), zones });
+        self.entries.push_back(Entry { id, source, queued: now.to_string(), zones, percent, note });
         while self.entries.len() > MAX_ENTRIES {
             self.entries.pop_front();
         }
@@ -218,7 +235,7 @@ mod tests {
     fn records_a_program_run() {
         let mut h = History::in_memory();
         let mut runs = vec![run(1, 600), run(3, 300), run(4, 300)];
-        let id = h.open(Source::Program("Weekly".into()), &mut runs, "2026-12-21 04:00:00");
+        let id = h.open(Source::Program("Weekly".into()), &mut runs, "2026-12-21 04:00:00", None);
         assert!(runs.iter().all(|r| r.entry == id));
         let rev = h.rev;
 
@@ -238,6 +255,21 @@ mod tests {
     }
 
     #[test]
+    fn records_skipped_runs() {
+        let mut h = History::in_memory();
+        let mut runs = vec![run(1, 600), run(3, 300)];
+        h.skipped(Source::Program("Weekly".into()), &mut runs, "2026-12-21 04:00:00", "rain delay");
+        assert_eq!(states(&h), vec![(1, State::Skipped, 0), (3, State::Skipped, 0)]);
+        assert_eq!(h.entries()[0].note.as_deref(), Some("rain delay"));
+        // Older log files have neither field.
+        let e: Entry = serde_json::from_str(
+            r#"{"id":1,"source":{"kind":"manual"},"queued":"t","zones":[]}"#,
+        )
+        .unwrap();
+        assert_eq!((e.percent, e.note), (None, None));
+    }
+
+    #[test]
     fn ignores_events_for_unknown_entries() {
         let mut h = History::in_memory();
         let rev = h.rev;
@@ -249,7 +281,7 @@ mod tests {
     fn keeps_newest_entries() {
         let mut h = History::in_memory();
         for _ in 0..MAX_ENTRIES + 5 {
-            h.open(Source::Manual, &mut [run(1, 60)], "t");
+            h.open(Source::Manual, &mut [run(1, 60)], "t", None);
         }
         let e = h.entries();
         assert_eq!(e.len(), MAX_ENTRIES);
@@ -265,14 +297,14 @@ mod tests {
 
         let mut h = History::load(&path);
         let mut runs = vec![run(1, 600), run(2, 600)];
-        let id = h.open(Source::Program("Weekly".into()), &mut runs, "2026-12-21 04:00:00");
+        let id = h.open(Source::Program("Weekly".into()), &mut runs, "2026-12-21 04:00:00", None);
         h.apply(&[Event::Started { entry: id, zone: 1 }], "2026-12-21 04:00:00");
 
         // Power cut here: zone 1 running, zone 2 waiting.
         let h = History::load(&path);
         assert_eq!(states(&h), vec![(1, State::Interrupted, 0), (2, State::Interrupted, 0)]);
         let mut h = History::load(&path);
-        assert_eq!(h.open(Source::Manual, &mut [run(3, 60)], "t"), id + 1, "ids keep counting");
+        assert_eq!(h.open(Source::Manual, &mut [run(3, 60)], "t", None), id + 1, "ids keep counting");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

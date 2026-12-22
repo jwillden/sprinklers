@@ -116,6 +116,8 @@ fn show_status(app: &AppWindow, zones: &VecModel<ZoneTile>, v: &Value) {
     app.set_connected(true);
     app.set_synced(v["time_synced"].as_bool().unwrap_or(false));
     app.set_clock(clock_text(v["local_time"].as_str().unwrap_or("")).into());
+    app.set_rain_delay(v["rain_delay_until"].as_str().map(log::when_label).unwrap_or_default().into());
+    app.set_seasonal_percent(v["seasonal_percent"].as_i64().unwrap_or(100) as i32);
 
     let active = &v["running"]["active"];
     let active_zone = active["zone"].as_i64().unwrap_or(0) as i32;
@@ -329,6 +331,18 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 save_last_run(&last);
             }
             let _ = zoned.send(Request::Run { zone: zone as u8, seconds: seconds.max(0) as u64 });
+        });
+    }
+    {
+        let zoned = zoned.clone();
+        app.on_set_rain_delay(move |days| {
+            let _ = zoned.send(Request::SetRainDelay { days: days.max(0) as u32 });
+        });
+    }
+    {
+        let zoned = zoned.clone();
+        app.on_set_seasonal(move |percent| {
+            let _ = zoned.send(Request::SetSeasonal { percent: percent.max(0) as u32 });
         });
     }
     {

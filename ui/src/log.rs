@@ -57,7 +57,9 @@ fn summary(e: &Entry) -> (String, bool, bool) {
     let ran_count = e.zones.iter().filter(|z| ran(z)).count();
     let has = |s: State| e.zones.iter().any(|z| z.state == s);
     let of_n = |k: usize| if n == 1 { String::new() } else { format!(" · {k} of {n} zones ran") };
-    if has(State::Running) || has(State::Waiting) {
+    if let Some(note) = &e.note {
+        (format!("Skipped · {note}"), true, false)
+    } else if has(State::Running) || has(State::Waiting) {
         let done = e.zones.iter().filter(|z| z.state == State::Done).count();
         let text = if n == 1 { "Running now".into() } else { format!("Running · {done} of {n} done") };
         (text, false, true)
@@ -108,7 +110,11 @@ pub fn zone_line(z: &ZoneRun) -> LogZone {
 
 /// The detail page: (title, when, summary, zones).
 pub fn detail(e: &Entry) -> (String, String, String, Vec<LogZone>) {
-    (title(e), when_label(&e.queued), summary(e).0, e.zones.iter().map(zone_line).collect())
+    let mut s = summary(e).0;
+    if let Some(p) = e.percent {
+        s += &format!(" · times at {p}%");
+    }
+    (title(e), when_label(&e.queued), s, e.zones.iter().map(zone_line).collect())
 }
 
 #[cfg(test)]
@@ -127,7 +133,7 @@ mod tests {
     }
 
     fn entry(source: Source, zones: Vec<ZoneRun>) -> Entry {
-        Entry { id: 1, source, queued: "2026-12-21 04:00:00".into(), zones }
+        Entry { id: 1, source, queued: "2026-12-21 04:00:00".into(), zones, percent: None, note: None }
     }
 
     #[test]
@@ -155,6 +161,13 @@ mod tests {
         let r = row(&entry(p(), vec![zone(1, 1200, 1200, State::Done, t), zone(3, 600, 0, State::Running, t)]));
         assert_eq!((r.summary.as_str(), r.running, r.problem), ("Running · 1 of 2 done", true, false));
         assert_eq!(row(&entry(Source::Manual, vec![])).title, "Manual run");
+        let mut e = entry(p(), vec![zone(1, 1200, 0, State::Skipped, None)]);
+        e.note = Some("rain delay".into());
+        let r = row(&e);
+        assert_eq!((r.summary.as_str(), r.problem), ("Skipped · rain delay", true));
+        let mut e = entry(p(), vec![zone(1, 840, 840, State::Done, t)]);
+        e.percent = Some(70);
+        assert_eq!(detail(&e).2, "Z1 · 14m · times at 70%");
     }
 
     #[test]

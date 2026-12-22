@@ -4,6 +4,7 @@ import "../fonts/DejaVuSans-Bold.ttf";
 import { Colors, BigButton, Stepper, Overlay } from "widgets.slint";
 import { ScheduleList, ProgramEditor, ProgramRow, DayToggle, ZoneMinutes } from "schedules.slint";
 import { LogList, LogDetail, LogRow, LogZone } from "log.slint";
+import { SettingsPage } from "settings.slint";
 
 export { ProgramRow, DayToggle, ZoneMinutes, LogRow, LogZone }
 
@@ -86,6 +87,13 @@ export component AppWindow inherits Window {
     in property <[LogZone]> log-zones;
     callback open-log-entry(int);
 
+    // Rain delay end ("Wed, Dec 23, 2026 · 10:10 PM"; "" = off) and seasonal
+    // adjustment, from zoned.
+    in property <string> rain-delay;
+    in property <int> seasonal-percent: 100;
+    callback set-rain-delay(int);  // days, 0 = off
+    callback set-seasonal(int);    // percent
+
     // Minutes without a touch before the clock shows; 0 = never.
     in property <int> saver-minutes;
     callback set-saver-minutes(int);
@@ -116,7 +124,7 @@ export component AppWindow inherits Window {
     callback edit-delete();
 
     // 0 = home, 1 = schedule list, 2 = program editor, 3 = run log,
-    // 4 = one run
+    // 4 = one run, 5 = settings
     in-out property <int> page;
 
     property <bool> run-open;
@@ -134,6 +142,12 @@ export component AppWindow inherits Window {
 
     property <bool> settings-open;
     property <int> settings-saver-minutes;
+
+    property <bool> rain-open;
+    property <int> rain-days: 1;
+
+    property <bool> seasonal-open;
+    property <int> seasonal-value: 100;
 
     changed run-minutes => {
         if (self.run-minutes >= 60) {
@@ -189,10 +203,12 @@ export component AppWindow inherits Window {
 
                 Text {
                     text: root.message != "" ? root.message
-                        : root.active-zone > 0 ? root.remaining + " left · " + root.active-source : "";
+                        : root.active-zone > 0 ? root.remaining + " left · " + root.active-source
+                        : root.rain-delay != "" ? "Rain delay until " + root.rain-delay
+                        : root.seasonal-percent != 100 ? "Watering at " + root.seasonal-percent + "%" : "";
                     overflow: elide;
                     font-size: 20px;
-                    color: root.message != "" ? Colors.warn : Colors.muted;
+                    color: root.message != "" || (root.active-zone == 0 && root.rain-delay != "") ? Colors.warn : Colors.muted;
                 }
             }
 
@@ -207,10 +223,7 @@ export component AppWindow inherits Window {
                 width: 130px;
                 text: "Settings";
                 font-size: 24px;
-                activated => {
-                    root.settings-saver-minutes = root.saver-minutes;
-                    root.settings-open = true;
-                }
+                activated => { root.page = 5; }
             }
 
             if root.active-zone > 0: BigButton {
@@ -352,6 +365,150 @@ export component AppWindow inherits Window {
         summary: root.log-summary;
         zones: root.log-zones;
         back => { root.page = 3; }
+    }
+
+    if root.page == 5: SettingsPage {
+        y: 96px;
+        width: parent.width;
+        height: parent.height - 96px;
+        rain-delay: root.rain-delay;
+        seasonal-percent: root.seasonal-percent;
+        saver-minutes: root.saver-minutes;
+        back => { root.page = 0; }
+        open-rain-delay => {
+            root.rain-days = root.rain-delay == "" ? 1 : 0;
+            root.rain-open = true;
+        }
+        open-seasonal => {
+            root.seasonal-value = root.seasonal-percent;
+            root.seasonal-open = true;
+        }
+        open-saver => {
+            root.settings-saver-minutes = root.saver-minutes;
+            root.settings-open = true;
+        }
+    }
+
+    // Rain delay
+    if root.rain-open: Overlay {
+        width: parent.width;
+        height: parent.height;
+        panel-width: 600px;
+        panel-height: 540px;
+
+        VerticalLayout {
+            padding: 24px;
+            spacing: 16px;
+
+            Text {
+                text: "Rain delay";
+                font-size: 32px;
+                font-weight: 700;
+                color: Colors.text;
+                horizontal-alignment: center;
+            }
+
+            HorizontalLayout {
+                alignment: center;
+
+                Stepper {
+                    unit: "days";
+                    maximum: 14;
+                    value <=> root.rain-days;
+                }
+            }
+
+            Text {
+                text: root.rain-days == 0
+                    ? (root.rain-delay == "" ? "Off: programs run as scheduled." : "Turn the rain delay off. Now until " + root.rain-delay + ".")
+                    : root.rain-days == 1 ? "Skip scheduled watering for 1 day, starting now."
+                    : "Skip scheduled watering for " + root.rain-days + " days, starting now.";
+                font-size: 20px;
+                color: Colors.muted;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+
+            HorizontalLayout {
+                spacing: 20px;
+                height: 80px;
+
+                BigButton {
+                    text: "Cancel";
+                    activated => { root.rain-open = false; }
+                }
+
+                BigButton {
+                    text: "Save";
+                    fill: Colors.running;
+                    activated => {
+                        root.set-rain-delay(root.rain-days);
+                        root.rain-open = false;
+                    }
+                }
+            }
+        }
+    }
+
+    // Seasonal adjustment
+    if root.seasonal-open: Overlay {
+        width: parent.width;
+        height: parent.height;
+        panel-width: 600px;
+        panel-height: 540px;
+
+        VerticalLayout {
+            padding: 24px;
+            spacing: 16px;
+
+            Text {
+                text: "Seasonal adjustment";
+                font-size: 32px;
+                font-weight: 700;
+                color: Colors.text;
+                horizontal-alignment: center;
+            }
+
+            HorizontalLayout {
+                alignment: center;
+
+                Stepper {
+                    unit: "percent";
+                    minimum: 10;
+                    maximum: 200;
+                    step: 5;
+                    suffix: "%";
+                    value <=> root.seasonal-value;
+                }
+            }
+
+            Text {
+                text: "A 20-minute zone runs " + Math.round(20 * root.seasonal-value / 100 * 10) / 10 + " minutes.";
+                font-size: 20px;
+                color: Colors.muted;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+
+            HorizontalLayout {
+                spacing: 20px;
+                height: 80px;
+
+                BigButton {
+                    text: "Cancel";
+                    activated => { root.seasonal-open = false; }
+                }
+
+                BigButton {
+                    text: "Save";
+                    fill: Colors.running;
+                    activated => {
+                        root.set-seasonal(root.seasonal-value);
+                        root.seasonal-open = false;
+                    }
+                }
+            }
+        }
     }
 
     // Run pop-up

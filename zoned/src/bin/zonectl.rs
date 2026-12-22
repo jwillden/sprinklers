@@ -5,6 +5,8 @@
 //!   zonectl stop
 //!   zonectl reload                  re-read /data/sprinkler/programs.json
 //!   zonectl log                     the run log, newest first
+//!   zonectl rain <days>             skip scheduled runs for <days> days (0 = off)
+//!   zonectl seasonal <percent>      scale program run times
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
@@ -12,7 +14,7 @@ use std::process::exit;
 
 use zoned::protocol::{Request, SOCKET};
 
-const USAGE: &str = "usage: zonectl status | run <zone> <duration> | stop | reload | log
+const USAGE: &str = "usage: zonectl status | run <zone> <duration> | stop | reload | log | rain <days> | seasonal <percent>
   duration: 10m, 90s, 1h, or a plain number of minutes";
 
 fn parse_duration(s: &str) -> Option<u64> {
@@ -38,6 +40,12 @@ fn main() {
         ["stop"] => Request::Stop,
         ["reload"] => Request::Reload,
         ["log"] => Request::History,
+        ["rain", days] => Request::SetRainDelay {
+            days: days.parse().unwrap_or_else(|_| fail(&format!("bad number of days {days:?}\n{USAGE}"))),
+        },
+        ["seasonal", pct] => Request::SetSeasonal {
+            percent: pct.trim_end_matches('%').parse().unwrap_or_else(|_| fail(&format!("bad percent {pct:?}\n{USAGE}"))),
+        },
         ["run", zone, dur] => Request::Run {
             zone: zone.parse().unwrap_or_else(|_| fail(&format!("bad zone {zone:?}\n{USAGE}"))),
             seconds: parse_duration(dur).unwrap_or_else(|| fail(&format!("bad duration {dur:?}\n{USAGE}"))),

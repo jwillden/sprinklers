@@ -1,0 +1,99 @@
+// Settings page: one row per setting; tapping a row opens its pop-up.
+import { Colors, Header } from "widgets.slint";
+
+component SettingRow inherits Rectangle {
+    in property <string> title;
+    in property <string> value;
+    in property <bool> highlight;
+    callback clicked;
+
+    height: 92px;
+    border-radius: 14px;
+    background: touch.pressed ? Colors.tile-pressed : Colors.tile;
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 20px;
+        padding-right: 24px;
+        spacing: 16px;
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.title;
+            font-size: 28px;
+            font-weight: 700;
+            color: Colors.text;
+            vertical-alignment: center;
+        }
+
+        Text {
+            text: root.value;
+            font-size: 24px;
+            color: root.highlight ? Colors.warn : Colors.muted;
+            vertical-alignment: center;
+        }
+
+        Text {
+            text: "›";
+            font-size: 36px;
+            color: Colors.faint;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component SettingsPage inherits Rectangle {
+    in property <string> rain-delay;   // "" = off
+    in property <int> seasonal-percent;
+    in property <int> saver-minutes;
+    callback back();
+    callback open-rain-delay();
+    callback open-seasonal();
+    callback open-saver();
+
+    background: Colors.background;
+
+    VerticalLayout {
+        padding: 20px;
+        spacing: 14px;
+        alignment: start;
+
+        Header {
+            title: "Settings";
+            back-text: "‹ Home";
+            back => { root.back(); }
+        }
+
+        SettingRow {
+            title: "Rain delay";
+            value: root.rain-delay == "" ? "Off" : "Until " + root.rain-delay;
+            highlight: root.rain-delay != "";
+            clicked => { root.open-rain-delay(); }
+        }
+
+        SettingRow {
+            title: "Seasonal adjustment";
+            value: root.seasonal-percent + "%";
+            highlight: root.seasonal-percent != 100;
+            clicked => { root.open-seasonal(); }
+        }
+
+        SettingRow {
+            title: "Screen saver";
+            value: root.saver-minutes == 0 ? "Off"
+                : root.saver-minutes == 1 ? "After 1 minute" : "After " + root.saver-minutes + " minutes";
+            clicked => { root.open-saver(); }
+        }
+
+        Text {
+            text: "Rain delay and seasonal adjustment apply to scheduled programs, not manual runs.";
+            font-size: 18px;
+            color: Colors.faint;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+}

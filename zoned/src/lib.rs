@@ -7,6 +7,7 @@ pub mod log;
 pub mod protocol;
 pub mod relays;
 pub mod schedule;
+pub mod settings;
 pub mod timesync;
 pub mod watchdog;
 pub mod zones;
