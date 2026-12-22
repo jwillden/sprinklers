@@ -1,0 +1,19 @@
+[package]
+name = "zoneui"
+version = "0.1.0"
+edition = "2021"
+description = "Touchscreen UI for the hobbes sprinkler controller"
+# Slint's license for embedded devices like this one is GPLv3.
+license = "GPL-3.0-only"
+publish = false
+rust-version.workspace = true
+
+[dependencies]
+libc = "0.2"
+signal-hook = "0.3"
+# 1.16.1 is the newest Slint that builds with Rust 1.88. Software renderer
+# only: zoneui supplies its own platform (framebuffer + evdev touch).
+slint = { version = "=1.16.1", default-features = false, features = ["std", "compat-1-2", "renderer-software"] }
+
+[build-dependencies]
+slint-build = "=1.16.1"

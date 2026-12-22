@@ -71,7 +71,7 @@ Not in git: `secrets/` (Wi-Fi password, SSH keys), `backup/` (OpenSprinkler back
 1. ~~Flash and boot~~ ✅ Booted on hobbes; Wi-Fi, SSH, time sync, display and touch verified.
 2. ~~Check the relays~~ ✅ No relay lights during boot, and each zone switches the expected relay channel. Phase 2 is done.
 3. **Phase 3, zone daemon:** a small C or Rust service that owns the relays and enforces the safety rules: max run time, one zone at a time, watchdog, and no schedules until time is synced. It will import the two OpenSprinkler programs ("Weekly" and "Critical spots").
-4. **Phase 4, touch UI:** LVGL screens for the zone list, manual run, schedule editor and status.
+4. **Phase 4, touch UI:** Slint (Rust) screens for the zone list, manual run, schedule editor and status. The display test works on the panel.
 5. **Phase 5, hardening:** read-only root, a separate `/data` partition, and A/B updates that roll back automatically.
 
 The original OpenSprinkler card stays untouched the whole time. Swapping it back in restores normal watering in about two minutes.

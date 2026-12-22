@@ -1,0 +1,11 @@
+config BR2_PACKAGE_SPRINKLER
+	bool "sprinkler"
+	depends on BR2_PACKAGE_HOST_RUSTC_TARGET_ARCH_SUPPORTS
+	select BR2_PACKAGE_HOST_RUSTC
+	select BR2_PACKAGE_FONTCONFIG
+	# Slint's font lookup panics if no system font is installed
+	select BR2_PACKAGE_DEJAVU
+	help
+	  The hobbes sprinkler programs, built from this repo's Cargo
+	  workspace: zoned (zone daemon), zonectl (its command-line
+	  client) and zoneui (touchscreen UI).

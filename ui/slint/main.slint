@@ -1,0 +1,71 @@
+// Display test screen: checks drawing, fonts and touch on the 10.1" panel.
+import "../fonts/DejaVuSans.ttf";
+import "../fonts/DejaVuSans-Bold.ttf";
+
+component TestButton inherits Rectangle {
+    in property <string> label;
+    callback clicked;
+
+    border-radius: 16px;
+    background: touch.pressed ? #2f80ed : #1e2a38;
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+
+    Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.label;
+        font-size: 32px;
+        color: white;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component AppWindow inherits Window {
+    width: 1024px;
+    height: 600px;
+    background: #0f1720;
+    default-font-family: "DejaVu Sans";
+
+    in-out property <int> taps;
+    in property <string> touch-info: "Touch the screen";
+    in property <string> device-info;
+
+    VerticalLayout {
+        padding: 32px;
+        spacing: 24px;
+
+        Text {
+            text: "hobbes · display test";
+            font-size: 40px;
+            font-weight: 700;
+            color: white;
+        }
+        Text {
+            text: root.touch-info;
+            font-size: 28px;
+            color: #9fb3c8;
+        }
+        HorizontalLayout {
+            spacing: 24px;
+            height: 180px;
+            for n in [1, 2, 3, 4]: TestButton {
+                label: "Button " + n;
+                clicked => { root.taps += 1; }
+            }
+        }
+        Text {
+            text: "Taps: " + root.taps;
+            font-size: 32px;
+            color: white;
+        }
+        Text {
+            text: root.device-info;
+            font-size: 20px;
+            color: #5f7387;
+        }
+    }
+}

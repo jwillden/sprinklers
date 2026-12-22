@@ -3,7 +3,7 @@
 #   make image        build out/sdcard.img
 #   make menuconfig   change Buildroot options, then `make savedefconfig`
 #   make shell        open a shell in the build container
-#   make test         run zoned's unit tests (needs one `make image` first,
+#   make test         run the Rust unit tests (zoned, zoneui) (needs one `make image` first,
 #                     for Buildroot's Rust toolchain)
 #   make clean        delete the build output (keeps downloads)
 
@@ -23,9 +23,9 @@ image: builder
 	$(RUN) /src/scripts/build.sh
 
 test: builder
-	docker run --rm $(TTY) -v "$(CURDIR)":/src -v $(VOLUME):/work -w /src/zoned \
+	docker run --rm $(TTY) -v "$(CURDIR)":/src -v $(VOLUME):/work -w /src \
 		-e CARGO_HOME=/work/dl/br-cargo-home -e CARGO_TARGET_DIR=/work/zoned-target \
-		-e PATH=/work/output/host/bin:/usr/bin:/bin $(BUILDER) cargo test --locked
+		-e PATH=/usr/bin:/bin:/work/output/host/bin $(BUILDER) cargo test --locked
 
 builder:
 	docker build -q -t $(BUILDER) docker >/dev/null

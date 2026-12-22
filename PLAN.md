@@ -9,7 +9,7 @@ Replace OpenSprinkler on **hobbes** (Raspberry Pi 3 Model B Plus Rev 1.4) with a
 - [x] Phase 1: Hardware inventory (screen confirmed working on 2026-12-21)
 - [x] Phase 2: Minimal image boots — done 2026-12-21: Wi-Fi, SSH, time sync, display and touch work; no relay lights during boot; every zone's relay clicks on the expected channel
 - [x] Phase 3: Zone daemon — `zoned` (Rust), done 2026-12-21: relays, one zone at a time, 60-minute cap, watchdog, clock-sync gate, schedules, control socket and `zonectl`. Live tests passed: a timed run ends on its own, `stop` is immediate, and killing zoned mid-run resets the board within ~15 s with every relay off; after the reset, schedules stayed paused until chrony synced the clock
-- [ ] Phase 4: Touch UI
+- [ ] Phase 4: Touch UI — Slint display test passed on hobbes 2026-12-21 (drawing, fonts, touch position and button hit areas). Next: the real screens
 - [ ] Phase 5: Hardening
 
 ## Open questions (answer before Phase 2)
@@ -66,7 +66,7 @@ Confirmed on first boot (2026-12-21):
 - **Video:** HDMI → `vc4-kms-v3d` DRM driver. The EDID is correct: `HDMI-A-1` reports 1024×600 @ 60 Hz as its preferred mode, so no forced mode is needed. (If that ever changes, add `video=HDMI-A-1:1024x600@60` to `cmdline.txt`.)
 - **Touch:** USB HID `yldzkj USB2IIC_CTP_CONTROL`, ID `27c0:0818`, handled by `hid-multitouch`; shows up as `/dev/input/event0`.
 - **Power:** currently powered from the Pi's USB; no under-voltage warnings on first boot or while clicking each relay. A 10.1" backlight can draw more than the Pi 3B+'s USB ports comfortably supply, so keep an eye on it, and give the screen its own 5 V supply if the Pi shows under-voltage warnings or the screen flickers.
-- **UI layout:** design LVGL screens for 1024×600 landscape; big touch targets (≥ 60 px) for a wall-mounted screen.
+- **UI layout:** design the Slint screens for 1024×600 landscape; big touch targets (≥ 60 px) for a wall-mounted screen.
 
 ### Current software on hobbes
 
@@ -81,7 +81,7 @@ Confirmed on first boot (2026-12-21):
 |---|---|---|
 | Distro build | **Buildroot** (`raspberrypi3_64_defconfig`) | ~30–60 MB image, fast boot. Yocto is overkill for one board; Pi OS Lite isn't a custom distro. |
 | Relay control | **Zone daemon** (`zoned/`, Rust) using the GPIO character device (`gpiocdev` crate) | Separate from the UI so a UI crash can never leave a valve open. |
-| Touch UI | **LVGL** on DRM/fbdev, evdev for touch | No X11, Wayland or browser; ~10 MB RAM vs 300 MB+ for a Chromium kiosk. |
+| Touch UI | **Slint** (Rust, `ui/`) with its software renderer, drawing to `/dev/fb0`; touch read straight from evdev | No X11, Wayland or browser. Same language as zoned. Slint's own Linux display backend needs libinput and udev, so zoneui supplies a small platform layer instead and keeps mdev. |
 | Time | `chrony` (NTP) + `fake-hwclock`-style timestamp saved to `/data`; no RTC | Schedules need correct time after a power outage; the saved timestamp keeps the clock roughly right until NTP syncs. |
 | Storage | Read-only root filesystem + small `/data` partition | Survives power loss without SD corruption. |
 | IPC | Unix socket between daemon and UI | Optional small HTTP API on the same socket later for phone access. |
@@ -122,7 +122,9 @@ Answer the open questions above. Record a pin map: zone number → GPIO / shift-
 - Import the exported OpenSprinkler programs
 
 ### Phase 4 — Touch UI (1–2 weekends)
-LVGL screens: zone list, manual run (with duration), schedule editor, status/current run.
+Slint screens: zone list, manual run (with duration), schedule editor, status/current run.
+
+Notes from the display test: the vc4 framebuffer is 16-bit RGB565 at 1024×600; zoneui scales the touch controller's range to the screen, and taps land correctly. Slint's font lookup links fontconfig and panics with no system font installed, so the image includes DejaVu Sans even though zoneui embeds its own fonts.
 
 ### Phase 5 — Hardening (one evening)
 - Read-only root, `/data` partition for config and logs
