@@ -6,6 +6,7 @@
 
 mod client;
 mod fb;
+mod programs;
 mod touch;
 
 use std::cell::RefCell;
@@ -22,9 +23,12 @@ use slint::platform::software_renderer::{
 use slint::platform::{Platform, PointerEventButton, WindowAdapter, WindowEvent};
 use slint::{LogicalPosition, Model, PhysicalSize, VecModel};
 use zoned::protocol::Request;
+use zoned::schedule::Program;
+use zoned::zones::ZONES;
 
 use client::Reply;
 use fb::{Bgrx, ConsoleGraphics, Framebuffer};
+use programs::{Edit, DAYS};
 use touch::{Phase, Touch, TouchDevice};
 
 slint::include_modules!();
@@ -137,6 +141,47 @@ fn show_status(app: &AppWindow, zones: &VecModel<ZoneTile>, v: &Value) {
     }
 }
 
+/// Show the program list, if it changed since last time.
+fn show_programs(rows: &VecModel<ProgramRow>, programs: &RefCell<Vec<Program>>, v: &Value) {
+    let Ok(list) = serde_json::from_value::<Vec<Program>>(v["programs"].clone()) else {
+        return;
+    };
+    let new_rows: Vec<ProgramRow> = list
+        .iter()
+        .map(|p| ProgramRow {
+            name: p.name.as_str().into(),
+            enabled: p.enabled,
+            summary: programs::summary(p).into(),
+        })
+        .collect();
+    if rows.iter().ne(new_rows.iter().cloned()) {
+        rows.set_vec(new_rows);
+    }
+    *programs.borrow_mut() = list;
+}
+
+/// Show the program being edited.
+fn show_edit(app: &AppWindow, e: &Edit) {
+    app.set_edit_name(e.name.as_str().into());
+    app.set_edit_is_new(e.index.is_none());
+    app.set_edit_enabled(e.enabled);
+    let days: Vec<DayToggle> = DAYS
+        .iter()
+        .zip(e.days)
+        .map(|((_, label), on)| DayToggle { label: (*label).into(), on })
+        .collect();
+    app.set_edit_days(Rc::new(VecModel::from(days)).into());
+    let times: Vec<slint::SharedString> = e.times.iter().map(|&m| programs::time_label(m).into()).collect();
+    app.set_edit_times(Rc::new(VecModel::from(times)).into());
+    let zones: Vec<ZoneMinutes> = ZONES
+        .iter()
+        .zip(&e.minutes)
+        .map(|(z, &m)| ZoneMinutes { number: z.number.into(), name: z.name.into(), minutes: m as i32 })
+        .collect();
+    app.set_edit_zones(Rc::new(VecModel::from(zones)).into());
+    app.set_edit_total(format!("Total {}", programs::minutes_label(e.total_minutes())).into());
+}
+
 /// zone → seconds, from LAST_RUN_FILE. Missing or unreadable means none.
 fn load_last_run() -> HashMap<i32, i32> {
     std::fs::read_to_string(LAST_RUN_FILE)
@@ -212,6 +257,90 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         });
     }
 
+    // Schedules: the list as zoned last reported it, and the program being edited.
+    let program_list: Rc<RefCell<Vec<Program>>> = Rc::default();
+    let program_rows = Rc::new(VecModel::<ProgramRow>::default());
+    app.set_programs(program_rows.clone().into());
+    let edit: Rc<RefCell<Option<Edit>>> = Rc::default();
+
+    // Run `f` on the program being edited, then redraw the editor.
+    let with_edit = {
+        let app = app.as_weak();
+        let edit = edit.clone();
+        move |f: &dyn Fn(&mut Edit)| {
+            if let (Some(app), Some(e)) = (app.upgrade(), edit.borrow_mut().as_mut()) {
+                f(e);
+                show_edit(&app, e);
+            }
+        }
+    };
+    {
+        let (app_weak, edit, list) = (app.as_weak(), edit.clone(), program_list.clone());
+        app.on_new_program(move || {
+            let e = Edit::new(&list.borrow());
+            if let Some(app) = app_weak.upgrade() {
+                show_edit(&app, &e);
+            }
+            *edit.borrow_mut() = Some(e);
+        });
+    }
+    {
+        let (app_weak, edit, list) = (app.as_weak(), edit.clone(), program_list.clone());
+        app.on_open_program(move |i| {
+            if let (Some(app), Some(p)) = (app_weak.upgrade(), list.borrow().get(i as usize)) {
+                let e = Edit::open(i as usize, p);
+                show_edit(&app, &e);
+                *edit.borrow_mut() = Some(e);
+            }
+        });
+    }
+    {
+        let (zoned, list) = (zoned.clone(), program_list.clone());
+        app.on_toggle_program(move |i| {
+            let mut programs = list.borrow().clone();
+            if let Some(p) = programs.get_mut(i as usize) {
+                p.enabled = !p.enabled;
+                let _ = zoned.send(Request::SavePrograms { programs });
+            }
+        });
+    }
+    {
+        let w = with_edit.clone();
+        app.on_edit_toggle_enabled(move || w(&|e| e.enabled = !e.enabled));
+    }
+    {
+        let w = with_edit.clone();
+        app.on_edit_toggle_day(move |i| w(&|e| e.toggle_day(i as usize)));
+    }
+    {
+        let w = with_edit.clone();
+        app.on_edit_add_time(move |m| w(&|e| e.add_time(m.clamp(0, 24 * 60 - 1) as u16)));
+    }
+    {
+        let w = with_edit.clone();
+        app.on_edit_remove_time(move |i| w(&|e| e.remove_time(i as usize)));
+    }
+    {
+        let w = with_edit.clone();
+        app.on_edit_zone_step(move |row, delta| w(&|e| e.zone_step(row as usize, delta)));
+    }
+    {
+        let (zoned, edit, list) = (zoned.clone(), edit.clone(), program_list.clone());
+        app.on_edit_save(move || {
+            if let Some(e) = edit.borrow_mut().take() {
+                let _ = zoned.send(Request::SavePrograms { programs: e.apply(&list.borrow()) });
+            }
+        });
+    }
+    {
+        let (zoned, edit, list) = (zoned.clone(), edit.clone(), program_list.clone());
+        app.on_edit_delete(move || {
+            if let Some(e) = edit.borrow_mut().take() {
+                let _ = zoned.send(Request::SavePrograms { programs: e.delete(&list.borrow()) });
+            }
+        });
+    }
+
     let message_timer = slint::Timer::default();
     let show_message = {
         let app = app.as_weak();
@@ -281,8 +410,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         }
                     }
                 }
-                Event::Zoned(Reply::Status(v)) => show_status(&app, &zones, &v),
-                Event::Zoned(Reply::Refused(e)) => show_message(format!("Not started: {e}")),
+                Event::Zoned(Reply::Status(v)) => {
+                    show_status(&app, &zones, &v);
+                    show_programs(&program_rows, &program_list, &v);
+                }
+                Event::Zoned(Reply::Refused(e)) => show_message(e),
                 Event::Zoned(Reply::Offline(e)) => {
                     if app.get_connected() {
                         eprintln!("zoneui: zoned not responding: {e}");

@@ -30,7 +30,7 @@ OpenSprinkler on full Debian works, but it's a 64 GB general-purpose OS doing on
 | 1. Hardware inventory | ✅ Relay board, pin map, screen and time source all decided |
 | 2. Minimal image boots | ✅ Boots on hobbes; Wi-Fi, SSH, time sync, display, touch and every relay checked |
 | 3. Zone daemon | ✅ `zoned` (Rust) runs the relays; safety tests passed on hobbes |
-| 4. Touch UI | ⬜ |
+| 4. Touch UI | ✅ Slint (Rust): manual runs and schedule editing on the touchscreen |
 | 5. Hardening | ⬜ |
 
 The first image includes Wi-Fi, SSH (key-only, as `root`), internet time with a saved clock for boots without a network, command-line GPIO tools for testing relays by hand, and the KMS display driver plus `modetest` and `evtest` for checking the screen. Its boot config holds every zone relay off from the moment the Pi powers on.

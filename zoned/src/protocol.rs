@@ -5,16 +5,20 @@
 //! {"cmd":"run","zone":3,"seconds":600}   stop anything running, run zone 3
 //! {"cmd":"stop"}                         everything off, queue cleared
 //! {"cmd":"reload"}                       re-read programs.json
+//! {"cmd":"save_programs","programs":[...]}  check, save and use these programs
 
 use serde::{Deserialize, Serialize};
+
+use crate::schedule::Program;
 
 pub const SOCKET: &str = "/run/zoned.sock";
 
 #[derive(Debug, Serialize, Deserialize)]
-#[serde(tag = "cmd", rename_all = "lowercase", deny_unknown_fields)]
+#[serde(tag = "cmd", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
     Status,
     Run { zone: u8, seconds: u64 },
     Stop,
     Reload,
+    SavePrograms { programs: Vec<Program> },
 }

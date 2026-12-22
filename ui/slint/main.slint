@@ -1,157 +1,16 @@
-// hobbes touchscreen UI, 1024×600 landscape. Touch targets are at least 72 px.
+// hobbes touchscreen UI, 1024×600 landscape.
 import "../fonts/DejaVuSans.ttf";
 import "../fonts/DejaVuSans-Bold.ttf";
+import { Colors, BigButton, Stepper, Overlay } from "widgets.slint";
+import { ScheduleList, ProgramEditor, ProgramRow, DayToggle, ZoneMinutes } from "schedules.slint";
+
+export { ProgramRow, DayToggle, ZoneMinutes }
 
 export struct ZoneTile {
     number: int,
     name: string,
     running: bool,
     queued: bool,
-}
-
-global Colors {
-    out property <color> background: #0f1720;
-    out property <color> bar: #16212d;
-    out property <color> tile: #1e2a38;
-    out property <color> tile-pressed: #2a3a4c;
-    out property <color> border: #2a3a4c;
-    out property <color> text: #ffffff;
-    out property <color> muted: #9fb3c8;
-    out property <color> faint: #5f7387;
-    out property <color> running: #1f6f43;
-    out property <color> ok: #6fcf97;
-    out property <color> warn: #f2c94c;
-    out property <color> primary: #2f80ed;
-    out property <color> danger: #c0392b;
-}
-
-component BigButton inherits Rectangle {
-    in property <string> text;
-    in property <color> fill: Colors.tile;
-    in property <bool> enabled: true;
-    in property <length> font-size: 30px;
-    callback activated;
-
-    border-radius: 14px;
-    background: !root.enabled ? #151d27 : touch.pressed ? root.fill.brighter(30%) : root.fill;
-
-    Text {
-        width: parent.width;
-        height: parent.height;
-        text: root.text;
-        font-size: root.font-size;
-        font-weight: 700;
-        color: root.enabled ? Colors.text : Colors.faint;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-    }
-
-    touch := TouchArea {
-        enabled: root.enabled;
-        clicked => { root.activated(); }
-    }
-}
-
-// A + or − button: one step on press, then repeats while held, faster the
-// longer it's held.
-component RepeatButton inherits Rectangle {
-    in property <string> text;
-    in property <bool> enabled: true;
-    callback step;
-    property <bool> repeating;
-    property <int> repeats;
-
-    height: 72px;
-    border-radius: 14px;
-    background: !root.enabled ? #151d27 : touch.pressed ? Colors.primary : Colors.tile;
-
-    Text {
-        width: parent.width;
-        height: parent.height;
-        text: root.text;
-        font-size: 48px;
-        font-weight: 700;
-        color: root.enabled ? Colors.text : Colors.faint;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-    }
-
-    touch := TouchArea {
-        enabled: root.enabled;
-        pointer-event(e) => {
-            if (e.kind == PointerEventKind.down) {
-                root.step();
-            } else if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) {
-                root.repeating = false;
-                root.repeats = 0;
-            }
-        }
-    }
-
-    Timer {
-        interval: 450ms;
-        running: touch.pressed && !root.repeating;
-        triggered => { root.repeating = true; }
-    }
-
-    Timer {
-        interval: root.repeats < 5 ? 200ms : root.repeats < 15 ? 100ms : 40ms;
-        running: touch.pressed && root.repeating && root.enabled;
-        triggered => {
-            root.repeats += 1;
-            root.step();
-        }
-    }
-}
-
-// A number box with + above and − below.
-component Stepper inherits VerticalLayout {
-    in property <string> unit;
-    in property <int> maximum;
-    in property <int> step: 1;
-    in property <bool> pad;
-    in-out property <int> value;
-
-    width: 170px;
-    spacing: 10px;
-
-    Text {
-        text: root.unit;
-        font-size: 20px;
-        color: Colors.muted;
-        horizontal-alignment: center;
-    }
-
-    RepeatButton {
-        text: "+";
-        enabled: root.value < root.maximum;
-        step => { root.value = Math.min(root.maximum, root.value + root.step); }
-    }
-
-    Rectangle {
-        height: 100px;
-        border-radius: 14px;
-        background: #0b1118;
-        border-width: 2px;
-        border-color: Colors.border;
-
-        Text {
-            width: parent.width;
-            height: parent.height;
-            text: (root.pad && root.value < 10 ? "0" : "") + root.value;
-            font-size: 64px;
-            font-weight: 700;
-            color: Colors.text;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-        }
-    }
-
-    RepeatButton {
-        text: "−";
-        enabled: root.value > 0;
-        step => { root.value = Math.max(0, root.value - root.step); }
-    }
 }
 
 component ZoneButton inherits Rectangle {
@@ -212,25 +71,56 @@ export component AppWindow inherits Window {
     in property <string> active-source;
     in property <string> remaining;
     in property <string> message;
+    in property <[ProgramRow]> programs;
+
+    // The program being edited (owned by Rust).
+    in property <string> edit-name;
+    in property <bool> edit-is-new;
+    in property <bool> edit-enabled;
+    in property <[DayToggle]> edit-days;
+    in property <[string]> edit-times;
+    in property <[ZoneMinutes]> edit-zones;
+    in property <string> edit-total;
 
     callback run-zone(int, int);  // zone, seconds
     callback stop-all();
     // The duration in seconds this zone was last run for (0 if never).
     pure callback last-duration(int) -> int;
 
-    property <bool> popup-open;
-    property <int> popup-zone;
-    property <string> popup-name;
-    property <int> popup-minutes;
-    property <int> popup-seconds;
+    callback new-program();
+    callback open-program(int);
+    callback toggle-program(int);
+    callback edit-toggle-enabled();
+    callback edit-toggle-day(int);
+    callback edit-add-time(int);  // minutes after midnight
+    callback edit-remove-time(int);
+    callback edit-zone-step(int, int);
+    callback edit-save();
+    callback edit-delete();
 
-    changed popup-minutes => {
-        if (self.popup-minutes >= 60) {
-            self.popup-seconds = 0;
+    // 0 = home, 1 = schedule list, 2 = program editor
+    in-out property <int> page;
+
+    property <bool> run-open;
+    property <int> run-zone-number;
+    property <string> run-zone-name;
+    property <int> run-minutes;
+    property <int> run-seconds;
+
+    property <bool> time-open;
+    property <int> time-hour: 6;
+    property <int> time-minute: 0;
+    property <bool> time-pm;
+
+    property <bool> delete-open;
+
+    changed run-minutes => {
+        if (self.run-minutes >= 60) {
+            self.run-seconds = 0;
         }
     }
 
-    // Status bar
+    // Status bar, on every page
     Rectangle {
         x: 0;
         y: 0;
@@ -293,8 +183,8 @@ export component AppWindow inherits Window {
         }
     }
 
-    // Zone tiles: 4 columns, 2 rows
-    Rectangle {
+    // Home: zone tiles and Schedules, 4 columns × 2 rows
+    if root.page == 0: Rectangle {
         property <length> gap: 16px;
         property <length> tile-width: (self.width - 3 * self.gap) / 4;
         property <length> tile-height: (self.height - self.gap) / 2;
@@ -312,97 +202,295 @@ export component AppWindow inherits Window {
             tile: tile;
             remaining: tile.number == root.active-zone ? root.remaining : "";
             clicked => {
-                root.popup-zone = tile.number;
-                root.popup-name = tile.name;
-                root.popup-minutes = Math.floor(root.last-duration(tile.number) / 60);
-                root.popup-seconds = Math.mod(root.last-duration(tile.number), 60);
-                root.popup-open = true;
+                root.run-zone-number = tile.number;
+                root.run-zone-name = tile.name;
+                root.run-minutes = Math.floor(root.last-duration(tile.number) / 60);
+                root.run-seconds = Math.mod(root.last-duration(tile.number), 60);
+                root.run-open = true;
+            }
+        }
+
+        // The slot after the last zone
+        Rectangle {
+            x: Math.mod(root.zones.length, 4) * (parent.tile-width + parent.gap);
+            y: Math.floor(root.zones.length / 4) * (parent.tile-height + parent.gap);
+            width: parent.tile-width;
+            height: parent.tile-height;
+            border-radius: 18px;
+            background: schedules-touch.pressed ? Colors.primary.brighter(30%) : #1d3557;
+
+            VerticalLayout {
+                padding: 20px;
+                spacing: 8px;
+
+                Text {
+                    text: "Programs";
+                    font-size: 22px;
+                    color: Colors.muted;
+                }
+
+                Text {
+                    text: "Schedules";
+                    font-size: 32px;
+                    font-weight: 700;
+                    color: Colors.text;
+                    vertical-stretch: 1;
+                }
+
+                Text {
+                    text: root.programs.length == 1 ? "1 program" : root.programs.length + " programs";
+                    font-size: 20px;
+                    color: Colors.muted;
+                }
+            }
+
+            schedules-touch := TouchArea {
+                clicked => { root.page = 1; }
             }
         }
     }
 
+    if root.page == 1: ScheduleList {
+        y: 96px;
+        width: parent.width;
+        height: parent.height - 96px;
+        programs: root.programs;
+        back => { root.page = 0; }
+        new-program => {
+            root.new-program();
+            root.page = 2;
+        }
+        open-program(i) => {
+            root.open-program(i);
+            root.page = 2;
+        }
+        toggle-program(i) => { root.toggle-program(i); }
+    }
+
+    if root.page == 2: ProgramEditor {
+        y: 96px;
+        width: parent.width;
+        height: parent.height - 96px;
+        name: root.edit-name;
+        is-new: root.edit-is-new;
+        enabled: root.edit-enabled;
+        days: root.edit-days;
+        times: root.edit-times;
+        zones: root.edit-zones;
+        total: root.edit-total;
+        cancel => { root.page = 1; }
+        save => {
+            root.edit-save();
+            root.page = 1;
+        }
+        delete => { root.delete-open = true; }
+        add-time => { root.time-open = true; }
+        toggle-enabled => { root.edit-toggle-enabled(); }
+        toggle-day(i) => { root.edit-toggle-day(i); }
+        remove-time(i) => { root.edit-remove-time(i); }
+        zone-step(i, delta) => { root.edit-zone-step(i, delta); }
+    }
+
     // Run pop-up
-    if root.popup-open: Rectangle {
+    if root.run-open: Overlay {
         width: parent.width;
         height: parent.height;
-        background: #000000b0;
+        panel-width: 600px;
+        panel-height: 560px;
 
-        // Taps outside the panel do nothing.
-        TouchArea { }
+        VerticalLayout {
+            padding: 24px;
+            spacing: 16px;
 
-        Rectangle {
-            width: 600px;
-            height: 560px;
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            border-radius: 24px;
-            background: Colors.bar;
-            border-width: 2px;
-            border-color: Colors.border;
+            Text {
+                text: "Run " + root.run-zone-name;
+                font-size: 32px;
+                font-weight: 700;
+                color: Colors.text;
+                horizontal-alignment: center;
+            }
 
-            VerticalLayout {
-                padding: 24px;
-                spacing: 16px;
+            HorizontalLayout {
+                alignment: center;
+                spacing: 28px;
+
+                Stepper {
+                    unit: "minutes";
+                    maximum: 60;
+                    value <=> root.run-minutes;
+                }
 
                 Text {
-                    text: "Run " + root.popup-name;
-                    font-size: 32px;
+                    text: ":";
+                    font-size: 64px;
                     font-weight: 700;
                     color: Colors.text;
-                    horizontal-alignment: center;
+                    vertical-alignment: center;
                 }
 
-                HorizontalLayout {
-                    alignment: center;
-                    spacing: 28px;
+                Stepper {
+                    unit: "seconds";
+                    maximum: root.run-minutes >= 60 ? 0 : 59;
+                    pad: true;
+                    value <=> root.run-seconds;
+                }
+            }
 
-                    Stepper {
-                        unit: "minutes";
-                        maximum: 60;
-                        value <=> root.popup-minutes;
-                    }
+            Text {
+                text: root.active-zone > 0 && root.active-zone != root.run-zone-number
+                    ? "This stops " + root.active-name + "." : " ";
+                font-size: 20px;
+                color: Colors.warn;
+                horizontal-alignment: center;
+            }
 
-                    Text {
-                        text: ":";
-                        font-size: 64px;
-                        font-weight: 700;
-                        color: Colors.text;
-                        vertical-alignment: center;
-                    }
+            HorizontalLayout {
+                spacing: 20px;
+                height: 80px;
 
-                    Stepper {
-                        unit: "seconds";
-                        maximum: root.popup-minutes >= 60 ? 0 : 59;
-                        pad: true;
-                        value <=> root.popup-seconds;
+                BigButton {
+                    text: "Cancel";
+                    activated => { root.run-open = false; }
+                }
+
+                BigButton {
+                    text: "Run";
+                    fill: Colors.running;
+                    enabled: root.run-minutes * 60 + root.run-seconds > 0;
+                    activated => {
+                        root.run-zone(root.run-zone-number, root.run-minutes * 60 + root.run-seconds);
+                        root.run-open = false;
                     }
+                }
+            }
+        }
+    }
+
+    // Start-time picker
+    if root.time-open: Overlay {
+        width: parent.width;
+        height: parent.height;
+        panel-width: 680px;
+        panel-height: 560px;
+
+        VerticalLayout {
+            padding: 24px;
+            spacing: 16px;
+
+            Text {
+                text: "Add start time";
+                font-size: 32px;
+                font-weight: 700;
+                color: Colors.text;
+                horizontal-alignment: center;
+            }
+
+            HorizontalLayout {
+                alignment: center;
+                spacing: 24px;
+
+                Stepper {
+                    unit: "hour";
+                    minimum: 1;
+                    maximum: 12;
+                    value <=> root.time-hour;
                 }
 
                 Text {
-                    text: root.active-zone > 0 && root.active-zone != root.popup-zone
-                        ? "This stops " + root.active-name + "." : " ";
-                    font-size: 20px;
-                    color: Colors.warn;
-                    horizontal-alignment: center;
+                    text: ":";
+                    font-size: 64px;
+                    font-weight: 700;
+                    color: Colors.text;
+                    vertical-alignment: center;
                 }
 
-                HorizontalLayout {
-                    spacing: 20px;
-                    height: 80px;
+                Stepper {
+                    unit: "minute";
+                    maximum: 59;
+                    pad: true;
+                    value <=> root.time-minute;
+                }
+
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 12px;
+                    width: 120px;
 
                     BigButton {
-                        text: "Cancel";
-                        activated => { root.popup-open = false; }
+                        height: 72px;
+                        text: "AM";
+                        fill: root.time-pm ? Colors.tile : Colors.primary;
+                        activated => { root.time-pm = false; }
                     }
 
                     BigButton {
-                        text: "Run";
-                        fill: Colors.running;
-                        enabled: root.popup-minutes * 60 + root.popup-seconds > 0;
-                        activated => {
-                            root.run-zone(root.popup-zone, root.popup-minutes * 60 + root.popup-seconds);
-                            root.popup-open = false;
-                        }
+                        height: 72px;
+                        text: "PM";
+                        fill: root.time-pm ? Colors.primary : Colors.tile;
+                        activated => { root.time-pm = true; }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 20px;
+                height: 80px;
+
+                BigButton {
+                    text: "Cancel";
+                    activated => { root.time-open = false; }
+                }
+
+                BigButton {
+                    text: "Add";
+                    fill: Colors.running;
+                    activated => {
+                        root.edit-add-time(Math.mod(root.time-hour, 12) * 60 + root.time-minute + (root.time-pm ? 720 : 0));
+                        root.time-open = false;
+                    }
+                }
+            }
+        }
+    }
+
+    // Delete confirmation
+    if root.delete-open: Overlay {
+        width: parent.width;
+        height: parent.height;
+        panel-width: 560px;
+        panel-height: 260px;
+
+        VerticalLayout {
+            padding: 28px;
+            spacing: 24px;
+
+            Text {
+                vertical-stretch: 1;
+                text: "Delete " + root.edit-name + "?";
+                font-size: 30px;
+                font-weight: 700;
+                color: Colors.text;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+
+            HorizontalLayout {
+                spacing: 20px;
+                height: 80px;
+
+                BigButton {
+                    text: "Keep it";
+                    activated => { root.delete-open = false; }
+                }
+
+                BigButton {
+                    text: "Delete";
+                    fill: Colors.danger;
+                    activated => {
+                        root.edit-delete();
+                        root.delete-open = false;
+                        root.page = 1;
                     }
                 }
             }

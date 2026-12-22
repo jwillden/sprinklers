@@ -180,6 +180,17 @@ fn handle(d: &mut Daemon, req: Request, now: Instant) -> Value {
                 }
             }
         }
+        Request::SavePrograms { programs } => {
+            let schedule = Schedule { programs };
+            match schedule.save(Path::new(PROGRAMS)) {
+                Ok(()) => {
+                    info!("saved {} programs", schedule.programs.len());
+                    d.schedule = schedule;
+                    Ok(status(d, now))
+                }
+                Err(e) => Err(format!("programs not saved: {e}")),
+            }
+        }
         Request::Reload => match Schedule::load(Path::new(PROGRAMS)) {
             Ok(s) => {
                 info!("reloaded {} programs", s.programs.len());

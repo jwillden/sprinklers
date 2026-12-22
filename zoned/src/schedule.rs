@@ -95,7 +95,21 @@ impl Schedule {
         Self::from_json(&text)
     }
 
-    fn validate(&self) -> Result<()> {
+    /// Check, then write the file whole and rename it into place, so a power
+    /// cut leaves either the old programs or the new ones.
+    pub fn save(&self, path: &Path) -> Result<()> {
+        self.validate()?;
+        let tmp = path.with_extension("json.tmp");
+        {
+            let mut f = std::fs::File::create(&tmp)?;
+            std::io::Write::write_all(&mut f, serde_json::to_string_pretty(self)?.as_bytes())?;
+            f.sync_all()?;
+        }
+        std::fs::rename(&tmp, path)?;
+        Ok(())
+    }
+
+    pub fn validate(&self) -> Result<()> {
         let mut names = HashSet::new();
         for p in &self.programs {
             let err = |msg: String| format!("program {:?}: {msg}", p.name);
@@ -225,6 +239,24 @@ mod tests {
             {"name":"A","enabled":true,"days":[],"start_times":[],"zones":[]}]}"#;
         assert!(Schedule::from_json(dup).is_err());
         assert!(Schedule::from_json(r#"{"programs":[],"extra":1}"#).is_err());
+    }
+
+    #[test]
+    fn save_then_load() {
+        let dir = std::env::temp_dir().join(format!("zoned-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("programs.json");
+        let s = Schedule::from_json(SAMPLE).unwrap();
+        s.save(&path).unwrap();
+        let back = Schedule::load(&path).unwrap();
+        assert_eq!(back.programs.len(), 2);
+        assert_eq!(back.programs[0].start_times, vec!["04:00", "21:30"]);
+
+        let mut bad = s.clone();
+        bad.programs[0].zones[0].minutes = 0;
+        assert!(bad.save(&path).is_err());
+        assert_eq!(Schedule::load(&path).unwrap().programs[0].zones[0].minutes, 20, "file unchanged");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

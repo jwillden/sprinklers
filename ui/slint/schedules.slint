@@ -1,0 +1,363 @@
+// The schedule list and the program editor. Both sit below the status bar.
+import { Colors, BigButton, RepeatButton, Switch } from "widgets.slint";
+
+export struct ProgramRow {
+    name: string,
+    enabled: bool,
+    summary: string,
+}
+
+export struct DayToggle {
+    label: string,
+    on: bool,
+}
+
+export struct ZoneMinutes {
+    number: int,
+    name: string,
+    minutes: int,
+}
+
+export component ScheduleList inherits Rectangle {
+    in property <[ProgramRow]> programs;
+    callback back();
+    callback new-program();
+    callback open-program(int);
+    callback toggle-program(int);
+
+    background: Colors.background;
+
+    VerticalLayout {
+        padding: 20px;
+        spacing: 14px;
+
+        HorizontalLayout {
+            height: 64px;
+            spacing: 16px;
+
+            BigButton {
+                width: 170px;
+                text: "‹ Home";
+                activated => { root.back(); }
+            }
+
+            Text {
+                horizontal-stretch: 1;
+                text: "Schedules";
+                font-size: 32px;
+                font-weight: 700;
+                color: Colors.text;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+
+            BigButton {
+                width: 170px;
+                text: "+ New";
+                fill: Colors.primary;
+                activated => { root.new-program(); }
+            }
+        }
+
+        if root.programs.length == 0: Text {
+            vertical-stretch: 1;
+            text: "No programs yet. Press + New to add one.";
+            font-size: 24px;
+            color: Colors.muted;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+
+        if root.programs.length > 0: Flickable {
+            vertical-stretch: 1;
+            viewport-height: rows.preferred-height;
+
+            rows := VerticalLayout {
+                width: parent.width;
+                spacing: 12px;
+
+                for p[i] in root.programs: Rectangle {
+                    height: 92px;
+                    border-radius: 14px;
+                    background: row-touch.pressed ? Colors.tile-pressed : Colors.tile;
+
+                    row-touch := TouchArea {
+                        clicked => { root.open-program(i); }
+                    }
+
+                    HorizontalLayout {
+                        padding-left: 20px;
+                        padding-right: 18px;
+                        spacing: 16px;
+
+                        VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 1;
+                            spacing: 4px;
+
+                            Text {
+                                text: p.name;
+                                font-size: 28px;
+                                font-weight: 700;
+                                color: p.enabled ? Colors.text : Colors.muted;
+                            }
+
+                            Text {
+                                text: (p.enabled ? "" : "Off · ") + p.summary;
+                                font-size: 18px;
+                                color: Colors.muted;
+                            }
+                        }
+
+                        VerticalLayout {
+                            alignment: center;
+
+                            Switch {
+                                on: p.enabled;
+                                toggled => { root.toggle-program(i); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component ProgramEditor inherits Rectangle {
+    in property <string> name;
+    in property <bool> is-new;
+    in property <bool> enabled;
+    in property <[DayToggle]> days;
+    in property <[string]> times;
+    in property <[ZoneMinutes]> zones;
+    in property <string> total;
+
+    callback cancel();
+    callback save();
+    callback delete();
+    callback add-time();
+    callback toggle-enabled();
+    callback toggle-day(int);
+    callback remove-time(int);
+    callback zone-step(int, int);  // row, +1 or −1
+
+    // Up to 4 start times, shown 2 per row.
+    property <int> max-times: 4;
+
+    background: Colors.background;
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 12px;
+
+        HorizontalLayout {
+            height: 60px;
+            spacing: 12px;
+
+            BigButton {
+                width: 150px;
+                text: "Cancel";
+                font-size: 26px;
+                activated => { root.cancel(); }
+            }
+
+            Text {
+                horizontal-stretch: 1;
+                text: root.name;
+                font-size: 30px;
+                font-weight: 700;
+                color: Colors.text;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+
+            if !root.is-new: BigButton {
+                width: 150px;
+                text: "Delete";
+                font-size: 26px;
+                fill: Colors.danger;
+                activated => { root.delete(); }
+            }
+
+            BigButton {
+                width: 150px;
+                text: "Save";
+                font-size: 26px;
+                fill: Colors.running;
+                activated => { root.save(); }
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 24px;
+            vertical-stretch: 1;
+
+            // Left: on/off, days, start times
+            VerticalLayout {
+                width: 440px;
+                spacing: 10px;
+                alignment: start;
+
+                HorizontalLayout {
+                    height: 56px;
+
+                    Text {
+                        horizontal-stretch: 1;
+                        text: root.enabled ? "On" : "Off (won't run)";
+                        font-size: 24px;
+                        color: root.enabled ? Colors.text : Colors.warn;
+                        vertical-alignment: center;
+                    }
+
+                    Switch {
+                        on: root.enabled;
+                        toggled => { root.toggle-enabled(); }
+                    }
+                }
+
+                Text {
+                    text: "Days";
+                    font-size: 18px;
+                    color: Colors.muted;
+                }
+
+                HorizontalLayout {
+                    height: 56px;
+                    spacing: 6px;
+
+                    for d[i] in root.days: BigButton {
+                        text: d.label;
+                        font-size: 18px;
+                        fill: d.on ? Colors.primary : Colors.tile;
+                        activated => { root.toggle-day(i); }
+                    }
+                }
+
+                Text {
+                    text: "Start times";
+                    font-size: 18px;
+                    color: Colors.muted;
+                }
+
+                Rectangle {
+                    property <length> gap: 8px;
+                    property <length> chip-width: (self.width - self.gap) / 2;
+
+                    height: 2 * 48px + self.gap;
+
+                    for t[i] in root.times: Rectangle {
+                        x: Math.mod(i, 2) * (parent.chip-width + parent.gap);
+                        y: Math.floor(i / 2) * (48px + parent.gap);
+                        width: parent.chip-width;
+                        height: 48px;
+                        border-radius: 12px;
+                        background: Colors.tile;
+
+                        Text {
+                            x: 16px;
+                            height: parent.height;
+                            text: t;
+                            font-size: 22px;
+                            font-weight: 700;
+                            color: Colors.text;
+                            vertical-alignment: center;
+                        }
+
+                        BigButton {
+                            x: parent.width - self.width;
+                            width: 56px;
+                            height: parent.height;
+                            text: "×";
+                            font-size: 28px;
+                            fill: Colors.tile-pressed;
+                            activated => { root.remove-time(i); }
+                        }
+                    }
+
+                    if root.times.length == 0: Text {
+                        width: parent.width;
+                        height: 48px;
+                        text: "No start time: this program won't run.";
+                        font-size: 18px;
+                        color: Colors.warn;
+                        vertical-alignment: center;
+                    }
+                }
+
+                BigButton {
+                    height: 52px;
+                    text: "+ Add start time";
+                    font-size: 22px;
+                    enabled: root.times.length < root.max-times;
+                    activated => { root.add-time(); }
+                }
+            }
+
+            // Right: minutes per zone
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 6px;
+
+                HorizontalLayout {
+                    height: 24px;
+
+                    Text {
+                        horizontal-stretch: 1;
+                        text: "Minutes per zone (0 = skip)";
+                        font-size: 18px;
+                        color: Colors.muted;
+                    }
+
+                    Text {
+                        text: root.total;
+                        font-size: 18px;
+                        color: Colors.muted;
+                    }
+                }
+
+                for z[i] in root.zones: HorizontalLayout {
+                    height: 46px;
+                    spacing: 8px;
+
+                    Text {
+                        horizontal-stretch: 1;
+                        text: z.number + "  " + z.name;
+                        font-size: 20px;
+                        color: z.minutes > 0 ? Colors.text : Colors.faint;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+
+                    RepeatButton {
+                        width: 60px;
+                        height: 46px;
+                        text: "−";
+                        font-size: 30px;
+                        enabled: z.minutes > 0;
+                        step => { root.zone-step(i, -1); }
+                    }
+
+                    Text {
+                        width: 56px;
+                        text: z.minutes;
+                        font-size: 24px;
+                        font-weight: 700;
+                        color: z.minutes > 0 ? Colors.text : Colors.faint;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    RepeatButton {
+                        width: 60px;
+                        height: 46px;
+                        text: "+";
+                        font-size: 30px;
+                        enabled: z.minutes < 60;
+                        step => { root.zone-step(i, 1); }
+                    }
+                }
+            }
+        }
+    }
+}
