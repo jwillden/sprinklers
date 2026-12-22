@@ -1,6 +1,10 @@
 #!/bin/sh
 # Bring up Wi-Fi: wpa_supplicant associates, udhcpc keeps retrying DHCP in the
 # background so boot never blocks waiting for the network.
+#
+# udhcpc runs in the foreground (-f) as a background job: its own -b still
+# blocks for 3 tries (~10 s) before forking, which held up the whole boot.
+# -A 3: after 3 failed tries (Wi-Fi not associated yet), wait 3 s, not 20.
 
 IFACE=wlan0
 CONF=/etc/wpa_supplicant.conf
@@ -23,9 +27,12 @@ start() {
 		echo "FAIL (no $IFACE)"
 		return 1
 	fi
-	wpa_supplicant -B -i $IFACE -c "$CONF" -P $WPA_PID &&
-	udhcpc -b -S -i $IFACE -p $DHCP_PID -x hostname:"$(hostname)" >/dev/null 2>&1 &&
-	echo "OK" || echo "FAIL"
+	if ! wpa_supplicant -B -i $IFACE -c "$CONF" -P $WPA_PID; then
+		echo "FAIL"
+		return 1
+	fi
+	udhcpc -f -S -A 3 -i $IFACE -p $DHCP_PID -x hostname:"$(hostname)" </dev/null >/dev/null 2>&1 &
+	echo "OK"
 }
 
 stop() {

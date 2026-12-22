@@ -11,6 +11,10 @@ kernel=Image
 arm_64bit=1
 
 disable_overscan=1
+
+# Faster boot: no rainbow splash, no firmware delay before the kernel.
+disable_splash=1
+boot_delay=0
 gpu_mem=64
 
 # Touchscreen: ROADOM 10.1" 1024x600 over HDMI (touch is USB HID, no config
