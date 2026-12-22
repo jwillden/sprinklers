@@ -209,13 +209,25 @@ fn load_last_run() -> HashMap<i32, i32> {
         .unwrap_or_default()
 }
 
-/// Write the file whole, then rename, so a power cut can't leave it half-written.
+/// Replace `path` so that a power cut leaves either the old file or the new
+/// one, never a blank or partial file: write a temporary file, force it onto
+/// the card, rename it into place, then force the rename onto the card too.
+/// (Without the syncs, a power cut test left a renamed file full of zeros.)
+fn write_atomic(path: &str, text: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let path = std::path::Path::new(path);
+    let tmp = path.with_extension("tmp");
+    let mut f = std::fs::File::create(&tmp)?;
+    f.write_all(text.as_bytes())?;
+    f.sync_all()?;
+    std::fs::rename(&tmp, path)?;
+    std::fs::File::open(path.parent().unwrap_or(std::path::Path::new(".")))?.sync_all()
+}
+
 fn save_last_run(last_run: &HashMap<i32, i32>) {
-    let tmp = format!("{LAST_RUN_FILE}.tmp");
     let result = serde_json::to_string(last_run)
         .map_err(std::io::Error::other)
-        .and_then(|text| std::fs::write(&tmp, text))
-        .and_then(|()| std::fs::rename(&tmp, LAST_RUN_FILE));
+        .and_then(|text| write_atomic(LAST_RUN_FILE, &text));
     if let Err(e) = result {
         eprintln!("zoneui: couldn't save {LAST_RUN_FILE}: {e}");
     }
@@ -231,12 +243,9 @@ fn load_saver_minutes() -> i32 {
         .unwrap_or(DEFAULT_SAVER_MINUTES)
 }
 
-/// Write the settings file whole, then rename (see save_last_run).
 fn save_saver_minutes(minutes: i32) {
-    let tmp = format!("{SETTINGS_FILE}.tmp");
     let text = serde_json::json!({ "screensaver_minutes": minutes }).to_string();
-    let result = std::fs::write(&tmp, text).and_then(|()| std::fs::rename(&tmp, SETTINGS_FILE));
-    if let Err(e) = result {
+    if let Err(e) = write_atomic(SETTINGS_FILE, &text) {
         eprintln!("zoneui: couldn't save {SETTINGS_FILE}: {e}");
     }
 }
@@ -540,6 +549,19 @@ mod tests {
         assert_eq!(saver_text(&t), ("Monday, Dec 21, 2026".into(), "9:42 PM".into()));
         let t = jiff::civil::date(2027, 3, 5).at(0, 7, 0, 0);
         assert_eq!(saver_text(&t), ("Friday, Mar 05, 2027".into(), "12:07 AM".into()));
+    }
+
+    #[test]
+    fn atomic_write_replaces_file() {
+        let dir = std::env::temp_dir().join(format!("zoneui-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        let p = path.to_str().unwrap();
+        write_atomic(p, "one").unwrap();
+        write_atomic(p, "two").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "two");
+        assert!(!dir.join("settings.tmp").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
