@@ -36,6 +36,12 @@ slint::include_modules!();
 /// Each zone's last manual run time, so its pop-up reopens with it.
 const LAST_RUN_FILE: &str = "/data/sprinkler/ui-last-run.json";
 
+/// UI settings: {"screensaver_minutes": 5}.
+const SETTINGS_FILE: &str = "/data/sprinkler/ui-settings.json";
+
+/// Minutes without a touch before the clock shows, unless set otherwise.
+const DEFAULT_SAVER_MINUTES: i32 = 5;
+
 /// How long an error message stays in the status bar.
 const MESSAGE_TIME: Duration = Duration::from_secs(6);
 
@@ -83,6 +89,19 @@ fn clock_text(local_time: &str) -> String {
         Ok(h) => format!("{}:{m} {}", if h % 12 == 0 { 12 } else { h % 12 }, if h < 12 { "AM" } else { "PM" }),
         Err(_) => "--:--".into(),
     }
+}
+
+/// The screen saver's two lines: ("Monday, Dec 21, 2026", "9:42 PM").
+fn saver_text(t: &jiff::civil::DateTime) -> (String, String) {
+    let date = t.strftime("%A, %b %d, %Y").to_string();
+    let h = t.hour();
+    let time = format!(
+        "{}:{:02} {}",
+        if h % 12 == 0 { 12 } else { h % 12 },
+        t.minute(),
+        if h < 12 { "AM" } else { "PM" }
+    );
+    (date, time)
 }
 
 /// 272 → "4:32"
@@ -199,6 +218,26 @@ fn save_last_run(last_run: &HashMap<i32, i32>) {
         .and_then(|()| std::fs::rename(&tmp, LAST_RUN_FILE));
     if let Err(e) = result {
         eprintln!("zoneui: couldn't save {LAST_RUN_FILE}: {e}");
+    }
+}
+
+/// The screen saver delay from SETTINGS_FILE, or the default.
+fn load_saver_minutes() -> i32 {
+    std::fs::read_to_string(SETTINGS_FILE)
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .and_then(|v| v["screensaver_minutes"].as_i64())
+        .map(|m| m.clamp(0, 60) as i32)
+        .unwrap_or(DEFAULT_SAVER_MINUTES)
+}
+
+/// Write the settings file whole, then rename (see save_last_run).
+fn save_saver_minutes(minutes: i32) {
+    let tmp = format!("{SETTINGS_FILE}.tmp");
+    let text = serde_json::json!({ "screensaver_minutes": minutes }).to_string();
+    let result = std::fs::write(&tmp, text).and_then(|()| std::fs::rename(&tmp, SETTINGS_FILE));
+    if let Err(e) = result {
+        eprintln!("zoneui: couldn't save {SETTINGS_FILE}: {e}");
     }
 }
 
@@ -341,6 +380,21 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         });
     }
 
+    // Screen saver delay, changed from the Settings pop-up.
+    app.set_saver_minutes(load_saver_minutes());
+    {
+        let app_weak = app.as_weak();
+        app.on_set_saver_minutes(move |m| {
+            let m = m.clamp(0, 60);
+            if let Some(app) = app_weak.upgrade() {
+                if app.get_saver_minutes() != m {
+                    app.set_saver_minutes(m);
+                    save_saver_minutes(m);
+                }
+            }
+        });
+    }
+
     let message_timer = slint::Timer::default();
     let show_message = {
         let app = app.as_weak();
@@ -368,8 +422,29 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         16 => Pixels::Rgb565(vec![Rgb565Pixel::default(); w * h]),
         _ => Pixels::Bgrx(vec![Bgrx::default(); w * h]),
     };
+    let mut last_touch = Instant::now();
+    // True from the touch that wakes the screen until that finger lifts, so
+    // the wake-up touch doesn't press whatever is under it.
+    let mut waking = false;
     while !term.load(Ordering::Relaxed) {
         slint::platform::update_timers_and_animations();
+
+        let saver_minutes = app.get_saver_minutes();
+        if !app.get_saver()
+            && saver_minutes > 0
+            && last_touch.elapsed() >= Duration::from_secs(saver_minutes as u64 * 60)
+        {
+            app.set_saver(true);
+        }
+        if app.get_saver() {
+            let (date, time) = saver_text(&jiff::Zoned::now().datetime());
+            if app.get_saver_date() != date.as_str() {
+                app.set_saver_date(date.into());
+            }
+            if app.get_saver_time() != time.as_str() {
+                app.set_saver_time(time.into());
+            }
+        }
 
         window.draw_if_needed(|renderer| match &mut pixels {
             Pixels::Rgb565(p) => draw(renderer, p, &mut fb),
@@ -388,7 +463,19 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         let mut next = rx.recv_timeout(wait).ok();
         while let Some(event) = next {
             match event {
+                Event::Touch(t) if app.get_saver() || waking => {
+                    last_touch = Instant::now();
+                    match t.phase {
+                        Phase::Down => {
+                            app.set_saver(false);
+                            waking = true;
+                        }
+                        Phase::Move => {}
+                        Phase::Up => waking = false,
+                    }
+                }
                 Event::Touch(t) => {
+                    last_touch = Instant::now();
                     let position = LogicalPosition::new(t.x, t.y);
                     let w = window.window();
                     match t.phase {
@@ -445,6 +532,14 @@ mod tests {
         let m: HashMap<i32, i32> = [(3, 3), (8, 600)].into();
         let text = serde_json::to_string(&m).unwrap();
         assert_eq!(serde_json::from_str::<HashMap<i32, i32>>(&text).unwrap(), m);
+    }
+
+    #[test]
+    fn saver_lines() {
+        let t = jiff::civil::date(2026, 12, 21).at(21, 42, 9, 0);
+        assert_eq!(saver_text(&t), ("Monday, Dec 21, 2026".into(), "9:42 PM".into()));
+        let t = jiff::civil::date(2027, 3, 5).at(0, 7, 0, 0);
+        assert_eq!(saver_text(&t), ("Friday, Mar 05, 2027".into(), "12:07 AM".into()));
     }
 
     #[test]

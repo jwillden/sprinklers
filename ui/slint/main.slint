@@ -73,6 +73,14 @@ export component AppWindow inherits Window {
     in property <string> message;
     in property <[ProgramRow]> programs;
 
+    // Screen saver: a full-screen clock after a while with no touches.
+    in property <bool> saver;
+    in property <string> saver-date;
+    in property <string> saver-time;
+    // Minutes without a touch before the clock shows; 0 = never.
+    in property <int> saver-minutes;
+    callback set-saver-minutes(int);
+
     // The program being edited (owned by Rust).
     in property <string> edit-name;
     in property <bool> edit-is-new;
@@ -113,6 +121,9 @@ export component AppWindow inherits Window {
     property <bool> time-pm;
 
     property <bool> delete-open;
+
+    property <bool> settings-open;
+    property <int> settings-saver-minutes;
 
     changed run-minutes => {
         if (self.run-minutes >= 60) {
@@ -170,6 +181,16 @@ export component AppWindow inherits Window {
                         : root.active-zone > 0 ? root.remaining + " left · " + root.active-source : "";
                     font-size: 20px;
                     color: root.message != "" ? Colors.warn : Colors.muted;
+                }
+            }
+
+            if root.page == 0: BigButton {
+                width: 150px;
+                text: "Settings";
+                font-size: 24px;
+                activated => {
+                    root.settings-saver-minutes = root.saver-minutes;
+                    root.settings-open = true;
                 }
             }
 
@@ -493,6 +514,101 @@ export component AppWindow inherits Window {
                         root.page = 1;
                     }
                 }
+            }
+        }
+    }
+
+    // Settings
+    if root.settings-open: Overlay {
+        width: parent.width;
+        height: parent.height;
+        panel-width: 600px;
+        panel-height: 540px;
+
+        VerticalLayout {
+            padding: 24px;
+            spacing: 16px;
+
+            Text {
+                text: "Screen saver";
+                font-size: 32px;
+                font-weight: 700;
+                color: Colors.text;
+                horizontal-alignment: center;
+            }
+
+            HorizontalLayout {
+                alignment: center;
+
+                Stepper {
+                    unit: "minutes";
+                    maximum: 60;
+                    value <=> root.settings-saver-minutes;
+                }
+            }
+
+            Text {
+                text: root.settings-saver-minutes == 0 ? "Off: the screen always shows the controls."
+                    : root.settings-saver-minutes == 1 ? "Show the clock after 1 minute without a touch."
+                    : "Show the clock after " + root.settings-saver-minutes + " minutes without a touch.";
+                font-size: 20px;
+                color: Colors.muted;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+
+            HorizontalLayout {
+                spacing: 20px;
+                height: 80px;
+
+                BigButton {
+                    text: "Cancel";
+                    activated => { root.settings-open = false; }
+                }
+
+                BigButton {
+                    text: "Save";
+                    fill: Colors.running;
+                    activated => {
+                        root.set-saver-minutes(root.settings-saver-minutes);
+                        root.settings-open = false;
+                    }
+                }
+            }
+        }
+    }
+
+    // Screen saver clock, over everything. Touches while it shows only wake
+    // the screen (handled in Rust), so nothing underneath gets pressed.
+    if root.saver: Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: #000000;
+
+        VerticalLayout {
+            alignment: center;
+            spacing: 12px;
+
+            Text {
+                text: root.saver-date;
+                font-size: 48px;
+                color: Colors.muted;
+                horizontal-alignment: center;
+            }
+
+            Text {
+                text: root.saver-time;
+                font-size: 200px;
+                font-weight: 700;
+                color: Colors.text;
+                horizontal-alignment: center;
+            }
+
+            Text {
+                text: root.active-zone > 0 ? root.active-name + " running · " + root.remaining + " left" : " ";
+                font-size: 32px;
+                color: Colors.ok;
+                horizontal-alignment: center;
             }
         }
     }
