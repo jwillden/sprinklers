@@ -29,7 +29,7 @@ OpenSprinkler on full Debian works, but it's a 64 GB general-purpose OS doing on
 | 0. Back up OpenSprinkler | ✅ Settings, web UI export and a full SD card image saved locally (not in git) |
 | 1. Hardware inventory | ✅ Relay board, pin map, screen and time source all decided |
 | 2. Minimal image boots | ✅ Boots on hobbes; Wi-Fi, SSH, time sync, display, touch and every relay checked |
-| 3. Zone daemon | ⬜ |
+| 3. Zone daemon | ✅ `zoned` (Rust) runs the relays; safety tests passed on hobbes |
 | 4. Touch UI | ⬜ |
 | 5. Hardening | ⬜ |
 

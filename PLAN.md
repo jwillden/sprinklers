@@ -8,7 +8,7 @@ Replace OpenSprinkler on **hobbes** (Raspberry Pi 3 Model B Plus Rev 1.4) with a
 - [x] Phase 0: Back up current OpenSprinkler setup
 - [x] Phase 1: Hardware inventory (screen confirmed working on 2026-12-21)
 - [x] Phase 2: Minimal image boots — done 2026-12-21: Wi-Fi, SSH, time sync, display and touch work; no relay lights during boot; every zone's relay clicks on the expected channel
-- [ ] Phase 3: Zone daemon — `zoned` (Rust) written and running on hobbes 2026-12-21: relays, one-zone-at-a-time, 60-minute cap, watchdog, clock-sync gate, schedules, control socket and `zonectl`. Left: live safety tests (manual run, stop, crash → watchdog reset)
+- [x] Phase 3: Zone daemon — `zoned` (Rust), done 2026-12-21: relays, one zone at a time, 60-minute cap, watchdog, clock-sync gate, schedules, control socket and `zonectl`. Live tests passed: a timed run ends on its own, `stop` is immediate, and killing zoned mid-run resets the board within ~15 s with every relay off; after the reset, schedules stayed paused until chrony synced the clock
 - [ ] Phase 4: Touch UI
 - [ ] Phase 5: Hardening
 
