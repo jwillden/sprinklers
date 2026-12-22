@@ -28,7 +28,7 @@ OpenSprinkler on full Debian works, but it's a 64 GB general-purpose OS doing on
 |---|---|
 | 0. Back up OpenSprinkler | ✅ Settings, web UI export and a full SD card image saved locally (not in git) |
 | 1. Hardware inventory | ✅ Relay board, pin map, screen and time source all decided |
-| 2. Minimal image boots | 🟡 **Boots on hobbes**: Wi-Fi, SSH, time sync, display and touch work. Relay pin check is next |
+| 2. Minimal image boots | ✅ Boots on hobbes; Wi-Fi, SSH, time sync, display, touch and every relay checked |
 | 3. Zone daemon | ⬜ |
 | 4. Touch UI | ⬜ |
 | 5. Hardening | ⬜ |
@@ -69,7 +69,7 @@ Not in git: `secrets/` (Wi-Fi password, SSH keys), `backup/` (OpenSprinkler back
 ## Next steps
 
 1. ~~Flash and boot~~ ✅ Booted on hobbes; Wi-Fi, SSH, time sync, display and touch verified.
-2. **Check the relays:** with the valves' 24 V AC disconnected, power-cycle and check that no relay LED lights during boot, then click each relay with `gpioset` to confirm the pin map matches the wiring. That completes Phase 2.
+2. ~~Check the relays~~ ✅ No relay lights during boot, and each zone switches the expected relay channel. Phase 2 is done.
 3. **Phase 3, zone daemon:** a small C or Rust service that owns the relays and enforces the safety rules: max run time, one zone at a time, watchdog, and no schedules until time is synced. It will import the two OpenSprinkler programs ("Weekly" and "Critical spots").
 4. **Phase 4, touch UI:** LVGL screens for the zone list, manual run, schedule editor and status.
 5. **Phase 5, hardening:** read-only root, a separate `/data` partition, and A/B updates that roll back automatically.
