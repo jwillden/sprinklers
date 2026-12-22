@@ -1,0 +1,12 @@
+[package]
+name = "zoneweb"
+version = "0.1.0"
+edition = "2021"
+description = "Phone control for the hobbes sprinkler controller: a web page on the home network"
+license = "MIT"
+publish = false
+rust-version.workspace = true
+
+[dependencies]
+serde_json = "1"
+zoned = { path = "../zoned" }

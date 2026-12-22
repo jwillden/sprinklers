@@ -27,7 +27,7 @@ SPRINKLER_PRE_CONFIGURE_HOOKS += SPRINKLER_VENDOR_CRATES
 
 # cargo install can't install from a workspace root, so copy the binaries.
 define SPRINKLER_INSTALL_TARGET_CMDS
-	for bin in zoned zonectl zoneui; do \
+	for bin in zoned zonectl zoneui zoneweb; do \
 		$(INSTALL) -D -m 0755 $(@D)/target/$(RUSTC_TARGET_NAME)/release/$$bin \
 			$(TARGET_DIR)/usr/bin/$$bin || exit 1; \
 	done

@@ -94,6 +94,12 @@ export component AppWindow inherits Window {
     callback set-rain-delay(int);  // days, 0 = off
     callback set-seasonal(int);    // percent
 
+    // Phone access: where to point a phone's browser, and the PIN.
+    in property <string> phone-address;
+    in property <string> phone-pin;
+    callback phone-refresh();
+    callback phone-new-pin();
+
     // Minutes without a touch before the clock shows; 0 = never.
     in property <int> saver-minutes;
     callback set-saver-minutes(int);
@@ -145,6 +151,9 @@ export component AppWindow inherits Window {
 
     property <bool> rain-open;
     property <int> rain-days: 1;
+
+    property <bool> phone-open;
+    property <bool> phone-confirm;
 
     property <bool> seasonal-open;
     property <int> seasonal-value: 100;
@@ -386,6 +395,102 @@ export component AppWindow inherits Window {
         open-saver => {
             root.settings-saver-minutes = root.saver-minutes;
             root.settings-open = true;
+        }
+        open-phone => {
+            root.phone-refresh();
+            root.phone-confirm = false;
+            root.phone-open = true;
+        }
+    }
+
+    // Phone access
+    if root.phone-open: Overlay {
+        width: parent.width;
+        height: parent.height;
+        panel-width: 700px;
+        panel-height: 500px;
+
+        VerticalLayout {
+            padding: 28px;
+            spacing: 14px;
+
+            Text {
+                text: "Phone access";
+                font-size: 32px;
+                font-weight: 700;
+                color: Colors.text;
+                horizontal-alignment: center;
+            }
+
+            Text {
+                text: "On a phone on the home Wi-Fi, open:";
+                font-size: 20px;
+                color: Colors.muted;
+                horizontal-alignment: center;
+            }
+
+            Text {
+                text: root.phone-address;
+                font-size: 30px;
+                font-weight: 700;
+                color: Colors.text;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+
+            Text {
+                text: "PIN";
+                font-size: 20px;
+                color: Colors.muted;
+                horizontal-alignment: center;
+            }
+
+            Text {
+                text: root.phone-pin;
+                font-size: 64px;
+                font-weight: 700;
+                letter-spacing: 8px;
+                color: Colors.ok;
+                horizontal-alignment: center;
+            }
+
+            Text {
+                vertical-stretch: 1;
+                text: root.phone-confirm ? "A new PIN logs out every phone. Tap New PIN again to confirm." : " ";
+                font-size: 18px;
+                color: Colors.warn;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+
+            HorizontalLayout {
+                spacing: 20px;
+                height: 80px;
+
+                BigButton {
+                    text: root.phone-confirm ? "Keep PIN" : "Close";
+                    activated => {
+                        if (root.phone-confirm) {
+                            root.phone-confirm = false;
+                        } else {
+                            root.phone-open = false;
+                        }
+                    }
+                }
+
+                BigButton {
+                    text: "New PIN";
+                    fill: root.phone-confirm ? Colors.danger : Colors.tile;
+                    activated => {
+                        if (root.phone-confirm) {
+                            root.phone-new-pin();
+                            root.phone-confirm = false;
+                        } else {
+                            root.phone-confirm = true;
+                        }
+                    }
+                }
+            }
         }
     }
 

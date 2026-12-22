@@ -11,6 +11,36 @@ Replace OpenSprinkler on **hobbes** (Raspberry Pi 3 Model B Plus Rev 1.4) with a
 - [x] Phase 3: Zone daemon — `zoned` (Rust), done 2026-12-21: relays, one zone at a time, 60-minute cap, watchdog, clock-sync gate, schedules, control socket and `zonectl`. Live tests passed: a timed run ends on its own, `stop` is immediate, and killing zoned mid-run resets the board within ~15 s with every relay off; after the reset, schedules stayed paused until chrony synced the clock
 - [x] Phase 4: Touch UI — working on hobbes 2026-12-21: home screen (zone tiles, status bar with clock, sync state, countdown and Stop), run pop-up (minutes/seconds steppers that speed up when held; each zone remembers its last run time in `/data`), and schedule screens (program list with on/off switches, editor for days, up to 4 start times and minutes per zone, delete with confirmation). Not yet: renaming programs (needs an on-screen keyboard; new ones are "Program N"), and custom zone order (programs run in zone order)
 - [ ] Phase 5: Hardening (read-only root + `/data` done; A/B updates next)
+- [x] Extras, done 2026-12-21/22: screen-saver clock, run log, rain delay and seasonal %, and phone control (`zoneweb`, below)
+
+## Phone control
+
+`zoneweb` serves a phone page at http://hobbes.local (port 80, home network
+only, plain HTTP). It does everything the touch screen does: run and stop
+zones, view and edit programs (including names), run log, rain delay and
+seasonal %. It can't touch the relays itself; it checks each request and
+passes it to `zoned` over `/run/zoned.sock`.
+
+- Login is a PIN (4-8 digits) kept in `/data/sprinkler/web-pin`. The touch
+  screen shows it under Settings -> Phone access and can make a new random one,
+  which logs every phone out. A login lasts a year (HttpOnly, SameSite=Strict
+  cookie); 5 wrong PINs lock logins for 30 s.
+- Every API request must carry `X-Hobbes: 1`, so other web pages can't send
+  commands through a logged-in phone's browser.
+- `mdnsd` announces `hobbes.local`. It starts before Wi-Fi has an address and
+  then mistakes its own announcements for another "hobbes", so a udhcpc hook
+  restarts it once the address arrives.
+
+## SD card swap, 2026-12-22
+
+The first card (SanDisk Ultra 32 GB, made 2013, reused from Locke) began
+returning read errors on the root partition; hobbes would run for a while,
+then fail to start programs. `/data` read cleanly and was restored onto a
+64 GB card, which was hobbes's OpenSprinkler card (its full image is saved in
+`backup/`). On the new card the Pi 3B+'s second USB hub (touchscreen and
+Ethernet) reports no devices at boot; `S15usbhub` re-enumerates it if the
+Ethernet chip hasn't appeared after 5 s. Cause not found; the old card never
+needed it.
 
 ## Open questions (answer before Phase 2)
 

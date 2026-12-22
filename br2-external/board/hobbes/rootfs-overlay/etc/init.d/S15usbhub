@@ -1,0 +1,39 @@
+#!/bin/sh
+# Make sure the Pi 3B+'s second USB hub has found its devices.
+#
+# The touchscreen and the built-in Ethernet chip both sit behind hub 1-1.1.
+# On some boots the hub comes up but never reports anything plugged into it,
+# so the touch UI waits forever for a touchscreen. Re-enumerating the hub
+# fixes it. The Ethernet chip (1-1.1.1) is soldered on and always present,
+# so it tells us whether the hub has done its job.
+
+HUB=/sys/bus/usb/devices/1-1.1
+LAN=/sys/bus/usb/devices/1-1.1.1
+
+start() {
+	printf "Checking USB hub: "
+	i=0
+	while [ ! -e $LAN ] && [ $i -lt 50 ]; do
+		sleep 0.1
+		i=$((i + 1))
+	done
+	if [ -e $LAN ]; then
+		echo "OK"
+		return
+	fi
+	if [ ! -e $HUB/authorized ]; then
+		echo "no hub"
+		return
+	fi
+	echo 0 > $HUB/authorized
+	sleep 1
+	echo 1 > $HUB/authorized
+	logger -t usbhub "hub 1-1.1 found no devices; re-enumerated it"
+	echo "re-enumerated"
+}
+
+case "$1" in
+	start) start ;;
+	stop) ;;
+	*) echo "Usage: $0 {start|stop}"; exit 1 ;;
+esac

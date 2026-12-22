@@ -4,6 +4,7 @@
 pub mod controller;
 pub mod history;
 pub mod log;
+pub mod pin;
 pub mod protocol;
 pub mod relays;
 pub mod schedule;

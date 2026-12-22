@@ -1,0 +1,525 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="theme-color" content="#16212d">
+<title>Sprinklers</title>
+<style>
+[hidden] { display: none !important; }
+:root {
+  --bg: #0f1720; --bar: #16212d; --tile: #1e2a38; --tile-pressed: #2a3a4c; --border: #2a3a4c;
+  --text: #fff; --muted: #9fb3c8; --faint: #5f7387; --running: #1f6f43; --ok: #6fcf97;
+  --warn: #f2c94c; --primary: #2f80ed; --danger: #c0392b;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; background: var(--bg); color: var(--text);
+  font: 17px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+button { font: inherit; color: var(--text); background: var(--tile); border: 0; border-radius: 12px;
+  padding: 12px 16px; cursor: pointer; }
+button:active { background: var(--tile-pressed); }
+button.primary { background: var(--primary); }
+button.go { background: var(--running); }
+button.danger { background: var(--danger); }
+button:disabled { opacity: .4; }
+input { font: inherit; color: var(--text); background: #0b1118; border: 2px solid var(--border);
+  border-radius: 10px; padding: 10px 12px; }
+header { position: sticky; top: 0; z-index: 5; background: var(--bar);
+  padding: calc(env(safe-area-inset-top) + 10px) 16px 10px; display: flex; align-items: center; gap: 12px; }
+header .info { flex: 1; min-width: 0; }
+#clock { font-size: 26px; font-weight: 700; }
+#line1 { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#line2 { font-size: 14px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#line2.warn { color: var(--warn); }
+#stop { background: var(--danger); font-weight: 700; padding: 14px 20px; }
+main { padding: 16px 16px calc(env(safe-area-inset-bottom) + 90px); max-width: 640px; margin: 0 auto; }
+nav { position: fixed; bottom: 0; left: 0; right: 0; display: flex; background: var(--bar);
+  padding-bottom: env(safe-area-inset-bottom); z-index: 5; }
+nav button { flex: 1; background: none; border-radius: 0; padding: 14px 4px; color: var(--muted); font-size: 15px; }
+nav button.on { color: var(--text); font-weight: 700; box-shadow: inset 0 3px 0 var(--primary); }
+h2 { font-size: 22px; margin: 4px 0 14px; display: flex; align-items: center; gap: 12px; }
+h2 span { flex: 1; }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.tile { text-align: left; padding: 14px; min-height: 108px; display: flex; flex-direction: column; gap: 4px; }
+.tile .n { font-size: 14px; color: var(--muted); }
+.tile .name { font-size: 19px; font-weight: 700; flex: 1; }
+.tile .s { font-size: 14px; color: var(--faint); }
+.tile.running { background: var(--running); }
+.tile.running .n, .tile.running .s { color: var(--text); }
+.tile.queued { box-shadow: inset 0 0 0 3px var(--ok); }
+.row { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 14px 16px;
+  margin-bottom: 10px; background: var(--tile); border-radius: 12px; }
+.row .main { flex: 1; min-width: 0; }
+.row .t { font-weight: 700; font-size: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .d { font-size: 14px; color: var(--muted); }
+.row .r { color: var(--muted); text-align: right; font-size: 15px; }
+.warn { color: var(--warn); } .ok { color: var(--ok); } .muted { color: var(--muted); }
+.chev { color: var(--faint); font-size: 24px; }
+.switch { width: 58px; height: 34px; border-radius: 17px; background: #33465a; position: relative; flex: none; padding: 0; }
+.switch::after { content: ""; position: absolute; top: 4px; left: 4px; width: 26px; height: 26px;
+  border-radius: 50%; background: #fff; transition: left .15s; }
+.switch.on { background: var(--running); }
+.switch.on::after { left: 28px; }
+.sheet-bg { position: fixed; inset: 0; background: #000b; z-index: 10; display: flex; align-items: flex-end; justify-content: center; }
+.sheet { background: var(--bar); width: 100%; max-width: 520px; border-radius: 20px 20px 0 0;
+  padding: 20px 20px calc(env(safe-area-inset-bottom) + 20px); }
+.sheet h3 { margin: 0 0 16px; font-size: 22px; text-align: center; }
+.steppers { display: flex; justify-content: center; align-items: center; gap: 14px; margin-bottom: 12px; }
+.stepper { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.stepper label { font-size: 14px; color: var(--muted); }
+.stepper button { width: 84px; font-size: 26px; padding: 8px; }
+.stepper input { width: 84px; text-align: center; font-size: 34px; font-weight: 700; padding: 6px; }
+.colon { font-size: 34px; font-weight: 700; padding-top: 6px; }
+.note { text-align: center; color: var(--muted); font-size: 15px; min-height: 22px; margin: 6px 0 14px; }
+.buttons { display: flex; gap: 12px; }
+.buttons button { flex: 1; padding: 16px; font-weight: 700; }
+.field { margin-bottom: 18px; }
+.field > label { display: block; font-size: 14px; color: var(--muted); margin-bottom: 6px; }
+.field input[type=text] { width: 100%; }
+.days { display: flex; gap: 6px; }
+.days button { flex: 1; padding: 12px 0; font-size: 15px; }
+.days button.on { background: var(--primary); }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.chip { background: var(--tile); border-radius: 18px; padding: 8px 8px 8px 14px; display: flex; align-items: center; gap: 6px; }
+.chip button { background: none; padding: 0 6px; color: var(--muted); font-size: 20px; }
+.zrow { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.zrow .zn { flex: 1; min-width: 0; }
+.zrow .zn div:first-child { font-weight: 700; }
+.zrow button { padding: 8px 14px; font-size: 20px; }
+.zrow input { width: 64px; text-align: center; font-weight: 700; }
+.toast { position: fixed; left: 16px; right: 16px; bottom: calc(env(safe-area-inset-bottom) + 76px);
+  background: var(--danger); padding: 12px 16px; border-radius: 12px; z-index: 20; text-align: center; }
+#login { position: fixed; inset: 0; background: var(--bg); z-index: 30; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 16px; padding: 24px; text-align: center; }
+#login input { font-size: 32px; letter-spacing: 8px; width: 220px; text-align: center; }
+.offline { opacity: .5; }
+</style>
+</head>
+<body>
+<header>
+  <div class="info">
+    <div id="clock">--:--</div>
+  </div>
+  <div class="info" style="flex: 2">
+    <div id="line1">Connecting…</div>
+    <div id="line2"></div>
+  </div>
+  <button id="stop" hidden>STOP</button>
+</header>
+<main id="view"></main>
+<nav>
+  <button data-tab="zones">Zones</button>
+  <button data-tab="schedules">Schedules</button>
+  <button data-tab="log">Log</button>
+  <button data-tab="settings">Settings</button>
+</nav>
+<div id="login" hidden>
+  <h2 style="display:block">Sprinklers</h2>
+  <div class="muted">Enter the PIN shown on the sprinkler screen under<br>Settings → Phone access.</div>
+  <input id="pin" type="password" inputmode="numeric" autocomplete="current-password" maxlength="8">
+  <button id="login-go" class="primary" style="width:220px">Log in</button>
+  <div id="login-error" class="warn"></div>
+</div>
+<script>
+"use strict";
+const DAYS = [["mon","Mon"],["tue","Tue"],["wed","Wed"],["thu","Thu"],["fri","Fri"],["sat","Sat"],["sun","Sun"]];
+const MAX_MINUTES = 60, MAX_TIMES = 4, MAX_NAME = 30;
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+let status = null;          // zoned's last status
+let history = [];           // run log, newest first
+let historyRev = null;
+let tab = localStorage.getItem("tab") || "zones";
+let logOpen = null;         // id of the run shown in the log detail
+let edit = null;            // program being edited: {index, p}
+let offline = false;
+
+// ---- talking to hobbes ----
+async function post(path, body) {
+  const r = await fetch(path, {
+    method: "POST", credentials: "same-origin",
+    headers: { "Content-Type": "application/json", "X-Hobbes": "1" },
+    body: JSON.stringify(body),
+  });
+  let j = {};
+  try { j = await r.json(); } catch (e) { j = { ok: false, error: "No reply from hobbes" }; }
+  if (r.status === 401 && path !== "/api/login") { showLogin(); throw new Error("login"); }
+  if (!j.ok) throw new Error(j.error || "Refused");
+  return j;
+}
+
+async function zoned(cmd, extra) {
+  const reply = await post("/api/zoned", Object.assign({ cmd }, extra || {}));
+  gotStatus(reply);
+  return reply;
+}
+
+function toast(msg) {
+  const t = document.createElement("div");
+  t.className = "toast"; t.textContent = msg;
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 5000);
+}
+
+async function send(cmd, extra) {
+  try { return await zoned(cmd, extra); }
+  catch (e) { if (e.message !== "login") toast(e.message); throw e; }
+}
+
+// ---- formatting ----
+function hm12(hhmm) {
+  const [h, m] = hhmm.split(":").map(Number);
+  if (isNaN(h)) return "?";
+  return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+}
+const timeOf = (t) => hm12((t || "").slice(11, 16));
+function whenLabel(t) {
+  const d = new Date(t.replace(" ", "T"));
+  if (isNaN(d)) return t;
+  const date = d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "2-digit", year: "numeric" });
+  return `${date} · ${timeOf(t)}`;
+}
+const clock = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+function total(s) {
+  const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60;
+  if (h) return `${h}h ${String(m).padStart(2, "0")}m`;
+  if (m && x) return `${m}m ${String(x).padStart(2, "0")}s`;
+  return m ? `${m}m` : `${x}s`;
+}
+function minutesLabel(m) {
+  return m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? " " + (m % 60) + "m" : ""}` : `${m} min`;
+}
+function programSummary(p) {
+  const days = p.days.length === 7 ? "Every day" : p.days.length === 0 ? "No days"
+    : DAYS.filter(([d]) => p.days.includes(d)).map(([, l]) => l).join(", ");
+  const times = p.start_times.length ? p.start_times.map(hm12).join(", ") : "no start time";
+  const mins = p.zones.reduce((a, z) => a + z.minutes, 0);
+  return `${days} · ${times} · ${minutesLabel(mins)}`;
+}
+const zoneName = (n) => ((status && status.zones.find((z) => z.zone === n)) || {}).name || `Zone ${n}`;
+
+// ---- header ----
+function gotStatus(s) {
+  if (!s || !s.zones) return;
+  const prevRev = historyRev;
+  status = s; offline = false;
+  $("#clock").textContent = hm12(s.local_time.slice(11, 16));
+  const a = s.running.active;
+  const l2 = $("#line2");
+  l2.className = "";
+  if (a) {
+    $("#line1").textContent = `Running: ${a.name}`;
+    const src = a.source.kind === "program" ? a.source.program : "manual run";
+    l2.textContent = `${clock(a.remaining_seconds || 0)} left · ${src}`;
+  } else {
+    $("#line1").textContent = "All zones off";
+    if (s.rain_delay_until) { l2.textContent = `Rain delay until ${whenLabel(s.rain_delay_until)}`; l2.className = "warn"; }
+    else if (s.seasonal_percent !== 100) l2.textContent = `Watering at ${s.seasonal_percent}%`;
+    else l2.textContent = s.time_synced ? "" : "Waiting for time sync";
+  }
+  $("#stop").hidden = !a && s.running.queue.length === 0;
+  document.body.classList.remove("offline");
+  if (s.history) { history = s.history; historyRev = s.history_rev; }
+  else if (s.history_rev !== prevRev && tab === "log") loadHistory();
+  if (tab === "zones" || (tab === "schedules" && !edit) || tab === "log") render();
+}
+
+async function poll() {
+  if (document.hidden || !$("#login").hidden) return;
+  try { await zoned("status"); }
+  catch (e) {
+    if (e.message !== "login" && !offline) {
+      offline = true; document.body.classList.add("offline");
+      $("#line1").textContent = "Can't reach hobbes"; $("#line2").textContent = e.message;
+    }
+  }
+}
+async function loadHistory() {
+  try { const r = await zoned("history"); history = r.history; historyRev = r.history_rev; render(); } catch (e) {}
+}
+
+// ---- pages ----
+function render() {
+  document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
+  const v = $("#view");
+  if (!status) { v.innerHTML = ""; return; }
+  if (tab === "zones") v.innerHTML = zonesPage();
+  else if (tab === "schedules") v.innerHTML = edit ? editorPage() : schedulesPage();
+  else if (tab === "log") v.innerHTML = logOpen !== null ? logDetailPage() : logPage();
+  else v.innerHTML = settingsPage();
+}
+
+function zonesPage() {
+  const a = status.running.active;
+  const queued = status.running.queue.map((r) => r.zone);
+  return `<div class="grid">` + status.zones.map((z) => {
+    const running = a && a.zone === z.zone;
+    const cls = running ? "running" : queued.includes(z.zone) ? "queued" : "";
+    const s = running ? `Running · ${clock(a.remaining_seconds || 0)} left` : queued.includes(z.zone) ? "Queued" : "Tap to run";
+    return `<button class="tile ${cls}" data-run="${z.zone}"><div class="n">Zone ${z.zone}</div>
+      <div class="name">${esc(z.name)}</div><div class="s">${s}</div></button>`;
+  }).join("") + `</div>`;
+}
+
+function schedulesPage() {
+  const ps = status.programs;
+  return `<h2><span>Schedules</span><button class="primary" data-new>+ New</button></h2>` +
+    (ps.length ? "" : `<p class="muted">No programs yet.</p>`) +
+    ps.map((p, i) => `<div class="row" data-open="${i}"><div class="main">
+      <div class="t ${p.enabled ? "" : "muted"}">${esc(p.name)}</div>
+      <div class="d">${p.enabled ? "" : "Off · "}${esc(programSummary(p))}</div></div>
+      <button class="switch ${p.enabled ? "on" : ""}" data-toggle="${i}" aria-label="On/off"></button></div>`).join("");
+}
+
+function editorPage() {
+  const p = edit.p;
+  const mins = (n) => (p.zones.find((z) => z.zone === n) || { minutes: 0 }).minutes;
+  const totalMin = p.zones.reduce((a, z) => a + z.minutes, 0);
+  return `<h2><span>${edit.index === null ? "New program" : "Edit program"}</span></h2>
+    <div class="field"><label>Name</label>
+      <input type="text" id="e-name" maxlength="${MAX_NAME}" value="${esc(p.name)}"></div>
+    <div class="field row" style="padding:12px 16px"><div class="main"><div class="t">Enabled</div>
+      <div class="d">Off keeps the program but never runs it</div></div>
+      <button class="switch ${p.enabled ? "on" : ""}" data-e-enabled></button></div>
+    <div class="field"><label>Days</label><div class="days">` +
+    DAYS.map(([d, l]) => `<button class="${p.days.includes(d) ? "on" : ""}" data-day="${d}">${l}</button>`).join("") +
+    `</div></div>
+    <div class="field"><label>Start times (up to ${MAX_TIMES})</label><div class="chips">` +
+    p.start_times.map((t, i) => `<span class="chip">${hm12(t)}<button data-rm-time="${i}" aria-label="Remove">×</button></span>`).join("") +
+    (p.start_times.length < MAX_TIMES ? `<input type="time" id="e-time" value="06:00"><button data-add-time>Add</button>` : "") +
+    `</div></div>
+    <div class="field"><label>Minutes per zone · total ${minutesLabel(totalMin)}</label>` +
+    status.zones.map((z) => `<div class="zrow"><div class="zn"><div>Zone ${z.zone}</div><div class="muted">${esc(z.name)}</div></div>
+      <button data-zstep="${z.zone}" data-d="-1">−</button>
+      <input type="number" inputmode="numeric" min="0" max="${MAX_MINUTES}" value="${mins(z.zone)}" data-zmin="${z.zone}">
+      <button data-zstep="${z.zone}" data-d="1">+</button></div>`).join("") +
+    `</div>
+    <div class="buttons" style="margin-bottom:12px"><button data-e-cancel>Cancel</button>
+      <button class="go" data-e-save>Save</button></div>` +
+    (edit.index !== null ? `<button class="danger" style="width:100%" data-e-delete>Delete program</button>` : "");
+}
+
+function logSummary(e) {
+  const n = e.zones.length, has = (s) => e.zones.some((z) => z.state === s);
+  const tot = e.zones.reduce((a, z) => a + z.ran_seconds, 0);
+  const ran = e.zones.filter((z) => (z.state === "done" || z.state === "stopped") && z.ran_seconds > 0).length;
+  const ofN = (k) => (n === 1 ? "" : ` · ${k} of ${n} zones ran`);
+  if (e.note) return [`Skipped · ${e.note}`, "warn"];
+  if (has("running") || has("waiting")) {
+    const done = e.zones.filter((z) => z.state === "done").length;
+    return [n === 1 ? "Running now" : `Running · ${done} of ${n} done`, "ok"];
+  }
+  if (has("interrupted")) return [`Cut off${ofN(ran)}`, "warn"];
+  if (has("stopped") || has("skipped")) return [`Stopped${ofN(ran)} · ${total(tot)}`, "warn"];
+  if (n === 1) return [`${e.zones[0].name} · ${total(tot)}`, "muted"];
+  return [`${n} zones · ${total(tot)}`, "muted"];
+}
+const logTitle = (e) => (e.source.kind === "program" ? e.source.program : "Manual run");
+
+function logPage() {
+  return `<h2><span>Run log</span></h2>` + (history.length ? "" : `<p class="muted">Nothing has run yet.</p>`) +
+    history.map((e) => {
+      const [s, c] = logSummary(e);
+      return `<button class="row" data-log="${e.id}"><div class="main"><div class="t">${esc(logTitle(e))}</div>
+        <div class="d">${whenLabel(e.queued)}</div></div><div class="r ${c}">${esc(s)}</div><span class="chev">›</span></button>`;
+    }).join("");
+}
+
+function logDetailPage() {
+  const e = history.find((x) => x.id === logOpen);
+  if (!e) { logOpen = null; return logPage(); }
+  const [s] = logSummary(e);
+  const started = (z) => (z.started ? ` · started ${timeOf(z.started)}` : "");
+  const line = (z) => {
+    const planned = clock(z.planned_seconds);
+    switch (z.state) {
+      case "done": return [`Ran ${clock(z.ran_seconds)}${started(z)}`, "Done", "muted"];
+      case "stopped": return [`Ran ${clock(z.ran_seconds)} of ${planned}${started(z)}`, "Stopped", "warn"];
+      case "skipped": return [`Didn't run · planned ${planned}`, "Skipped", "warn"];
+      case "interrupted": return [z.started ? `Power loss or restart${started(z)} · planned ${planned}`
+        : `Didn't run (power loss or restart) · planned ${planned}`, "Cut off", "warn"];
+      case "running": return [`Planned ${planned}${started(z)}`, "Running", "ok"];
+      default: return [`Planned ${planned}`, "Waiting", "muted"];
+    }
+  };
+  return `<h2><button data-log-back>‹ Log</button><span>${esc(logTitle(e))}</span></h2>
+    <p class="muted">${whenLabel(e.queued)} · ${esc(s)}${e.percent ? ` · times at ${e.percent}%` : ""}</p>` +
+    e.zones.map((z) => {
+      const [d, o, c] = line(z);
+      return `<div class="row"><div class="main"><div class="t">Zone ${z.zone} · ${esc(z.name)}</div>
+        <div class="d">${esc(d)}</div></div><div class="r ${c}"><b>${o}</b></div></div>`;
+    }).join("");
+}
+
+function settingsPage() {
+  const rain = status.rain_delay_until;
+  const opts = [0, 1, 2, 3, 4, 5, 6, 7, 10, 14].map((d) =>
+    `<option value="${d}">${d === 0 ? (rain ? "Off (end it now)" : "Off") : d === 1 ? "1 day" : d + " days"}</option>`).join("");
+  return `<h2><span>Settings</span></h2>
+    <div class="field"><label>Rain delay ${rain ? `· <span class="warn">until ${whenLabel(rain)}</span>` : "· off"}</label>
+      <div class="buttons"><select id="rain" style="flex:2;font:inherit;color:var(--text);background:#0b1118;border:2px solid var(--border);border-radius:10px;padding:10px">${opts}</select>
+      <button class="go" data-rain>Save</button></div>
+      <div class="d muted" style="margin-top:6px">Skips scheduled programs, starting now.</div></div>
+    <div class="field"><label>Seasonal adjustment · now ${status.seasonal_percent}%</label>
+      <div class="buttons"><button data-pct="-5">−</button>
+      <input id="pct" type="number" inputmode="numeric" min="10" max="200" step="5" value="${status.seasonal_percent}" style="flex:1;text-align:center;font-weight:700">
+      <button data-pct="5">+</button><button class="go" data-pct-save>Save</button></div>
+      <div class="d muted" style="margin-top:6px">Program run times are multiplied by this. Manual runs aren't changed.</div></div>
+    <p class="muted">The screen saver is set on the sprinkler's touch screen.</p>
+    <button style="width:100%" data-logout>Log out this phone</button>`;
+}
+
+// ---- run sheet ----
+function lastRun() { try { return JSON.parse(localStorage.getItem("lastRun") || "{}"); } catch (e) { return {}; } }
+
+function openRun(zone) {
+  const last = lastRun()[zone] || 0;
+  const a = status.running.active;
+  const bg = document.createElement("div");
+  bg.className = "sheet-bg";
+  bg.innerHTML = `<div class="sheet"><h3>Run ${esc(zoneName(zone))}</h3>
+    <div class="steppers">
+      <div class="stepper"><label>minutes</label><button data-s="m" data-d="1">+</button>
+        <input id="r-m" type="number" inputmode="numeric" min="0" max="60" value="${Math.floor(last / 60)}">
+        <button data-s="m" data-d="-1">−</button></div>
+      <div class="colon">:</div>
+      <div class="stepper"><label>seconds</label><button data-s="s" data-d="1">+</button>
+        <input id="r-s" type="number" inputmode="numeric" min="0" max="59" value="${last % 60}">
+        <button data-s="s" data-d="-1">−</button></div>
+    </div>
+    <div class="note warn">${a && a.zone !== zone ? `This stops ${esc(a.name)}.` : ""}</div>
+    <div class="buttons"><button data-cancel>Cancel</button><button class="go" id="r-go">Run</button></div></div>`;
+  document.body.appendChild(bg);
+  const m = bg.querySelector("#r-m"), s = bg.querySelector("#r-s"), go = bg.querySelector("#r-go");
+  const clamp = () => {
+    let mv = Math.max(0, Math.min(60, parseInt(m.value) || 0));
+    let sv = Math.max(0, Math.min(mv >= 60 ? 0 : 59, parseInt(s.value) || 0));
+    m.value = mv; s.value = sv; go.disabled = mv * 60 + sv === 0;
+    return mv * 60 + sv;
+  };
+  clamp();
+  m.onchange = s.onchange = m.oninput = s.oninput = () => { go.disabled = ((parseInt(m.value) || 0) * 60 + (parseInt(s.value) || 0)) <= 0; };
+  m.onblur = s.onblur = clamp;
+  bg.onclick = async (ev) => {
+    const b = ev.target.closest("button");
+    if (ev.target === bg || (b && b.dataset.cancel !== undefined)) { bg.remove(); return; }
+    if (b && b.dataset.s) {
+      const input = b.dataset.s === "m" ? m : s;
+      input.value = (parseInt(input.value) || 0) + Number(b.dataset.d);
+      clamp();
+    }
+    if (b === go) {
+      const secs = clamp();
+      if (!secs) return;
+      const lr = lastRun(); lr[zone] = secs; localStorage.setItem("lastRun", JSON.stringify(lr));
+      bg.remove();
+      try { await send("run", { zone, seconds: secs }); } catch (e) {}
+    }
+  };
+}
+
+// ---- program editing ----
+function readEditor() {
+  const p = edit.p;
+  const name = $("#e-name");
+  if (name) p.name = name.value;
+  document.querySelectorAll("[data-zmin]").forEach((i) => setZone(Number(i.dataset.zmin), parseInt(i.value) || 0));
+}
+function setZone(n, m) {
+  const p = edit.p;
+  m = Math.max(0, Math.min(MAX_MINUTES, m));
+  p.zones = p.zones.filter((z) => z.zone !== n);
+  if (m > 0) p.zones.push({ zone: n, minutes: m });
+  p.zones.sort((a, b) => a.zone - b.zone);
+}
+async function saveProgram() {
+  readEditor();
+  const p = edit.p;
+  p.name = p.name.trim();
+  if (!p.name) { toast("Give the program a name."); return; }
+  p.days = DAYS.map(([d]) => d).filter((d) => p.days.includes(d));
+  p.start_times = [...new Set(p.start_times)].sort();
+  const programs = status.programs.slice();
+  if (edit.index === null) programs.push(p); else programs[edit.index] = p;
+  try { await send("save_programs", { programs }); edit = null; render(); } catch (e) {}
+}
+
+// ---- events ----
+document.addEventListener("click", async (ev) => {
+  const b = ev.target.closest("button, .row");
+  if (!b || b.closest(".sheet-bg")) return;
+  const d = b.dataset;
+  if (d.tab) { tab = d.tab; localStorage.setItem("tab", tab); edit = null; logOpen = null;
+    if (tab === "log") loadHistory(); render(); window.scrollTo(0, 0); return; }
+  if (b.id === "stop") { try { await send("stop"); } catch (e) {} return; }
+  if (d.run) { openRun(Number(d.run)); return; }
+  if (d.toggle !== undefined) {
+    ev.stopPropagation();
+    const programs = status.programs.map((p, i) => (i === Number(d.toggle) ? Object.assign({}, p, { enabled: !p.enabled }) : p));
+    try { await send("save_programs", { programs }); } catch (e) {}
+    return;
+  }
+  if (d.open !== undefined) { edit = { index: Number(d.open), p: JSON.parse(JSON.stringify(status.programs[Number(d.open)])) }; render(); window.scrollTo(0, 0); return; }
+  if (d.new !== undefined) {
+    let n = 1; while (status.programs.some((p) => p.name === `Program ${n}`)) n++;
+    edit = { index: null, p: { name: `Program ${n}`, enabled: true, days: [], start_times: [], zones: [] } };
+    render(); window.scrollTo(0, 0); return;
+  }
+  if (edit) {
+    if (d.eEnabled !== undefined) { readEditor(); edit.p.enabled = !edit.p.enabled; render(); return; }
+    if (d.day) { readEditor(); const ds = edit.p.days; edit.p.days = ds.includes(d.day) ? ds.filter((x) => x !== d.day) : ds.concat(d.day); render(); return; }
+    if (d.rmTime !== undefined) { readEditor(); edit.p.start_times.splice(Number(d.rmTime), 1); render(); return; }
+    if (d.addTime !== undefined) {
+      readEditor(); const t = $("#e-time").value;
+      if (/^\d\d:\d\d$/.test(t) && !edit.p.start_times.includes(t)) { edit.p.start_times.push(t); edit.p.start_times.sort(); }
+      render(); return;
+    }
+    if (d.zstep) { readEditor(); const n = Number(d.zstep); const cur = (edit.p.zones.find((z) => z.zone === n) || { minutes: 0 }).minutes;
+      setZone(n, cur + Number(d.d)); render(); return; }
+    if (d.eCancel !== undefined) { edit = null; render(); return; }
+    if (d.eSave !== undefined) { await saveProgram(); return; }
+    if (d.eDelete !== undefined) {
+      if (!confirm(`Delete ${edit.p.name}?`)) return;
+      const programs = status.programs.filter((_, i) => i !== edit.index);
+      try { await send("save_programs", { programs }); edit = null; render(); } catch (e) {}
+      return;
+    }
+  }
+  if (d.log) { logOpen = Number(d.log); render(); window.scrollTo(0, 0); return; }
+  if (d.logBack !== undefined) { logOpen = null; render(); return; }
+  if (d.rain !== undefined) { try { await send("set_rain_delay", { days: Number($("#rain").value) }); render(); } catch (e) {} return; }
+  if (d.pct) { const i = $("#pct"); i.value = Math.max(10, Math.min(200, (parseInt(i.value) || 100) + Number(d.pct))); return; }
+  if (d.pctSave !== undefined) {
+    const v = parseInt($("#pct").value);
+    try { await send("set_seasonal", { percent: v }); render(); } catch (e) {} return;
+  }
+  if (d.logout !== undefined) { try { await post("/api/logout", {}); } catch (e) {} showLogin(); return; }
+});
+
+document.addEventListener("change", (ev) => {
+  if (edit && ev.target.dataset.zmin) { readEditor(); render(); }
+});
+
+// ---- login ----
+function showLogin() { $("#login").hidden = false; $("#pin").value = ""; setTimeout(() => $("#pin").focus(), 50); }
+async function doLogin() {
+  $("#login-error").textContent = "";
+  try {
+    await post("/api/login", { pin: $("#pin").value });
+    $("#login").hidden = true; poll();
+  } catch (e) { $("#login-error").textContent = e.message; }
+}
+$("#login-go").onclick = doLogin;
+$("#pin").onkeydown = (e) => { if (e.key === "Enter") doLogin(); };
+
+document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
+render();
+poll().then(() => { if (tab === "log") loadHistory(); });
+setInterval(poll, 2000);
+</script>
+</body>
+</html>

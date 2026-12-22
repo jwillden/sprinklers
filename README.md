@@ -31,7 +31,8 @@ OpenSprinkler on full Debian works, but it's a 64 GB general-purpose OS doing on
 | 2. Minimal image boots | ✅ Boots on hobbes; Wi-Fi, SSH, time sync, display, touch and every relay checked |
 | 3. Zone daemon | ✅ `zoned` (Rust) runs the relays; safety tests passed on hobbes |
 | 4. Touch UI | ✅ Slint (Rust): manual runs and schedule editing on the touchscreen |
-| 5. Hardening | ⬜ |
+| 5. Hardening | 🔶 Read-only root and `/data` partition done; A/B updates next |
+| Extras | ✅ Screen-saver clock, run log, rain delay, seasonal %, phone control at http://hobbes.local |
 
 The first image includes Wi-Fi, SSH (key-only, as `root`), internet time with a saved clock for boots without a network, command-line GPIO tools for testing relays by hand, and the KMS display driver plus `modetest` and `evtest` for checking the screen. Its boot config holds every zone relay off from the moment the Pi powers on.
 
@@ -60,6 +61,9 @@ scripts/build.sh           runs inside the container
 br2-external/              Buildroot external tree
   configs/hobbes_defconfig   what goes into the image
   board/hobbes/              config.txt, cmdline.txt, post-build script, rootfs overlay
+zoned/                     zone daemon and zonectl (Rust)
+ui/                        touch UI, zoneui (Rust + Slint)
+web/                       phone page server, zoneweb (Rust, std only)
 secrets.example/           templates for git-ignored secrets/
 docs/hardware/             photos
 ```
@@ -72,6 +76,6 @@ Not in git: `secrets/` (Wi-Fi password, SSH keys), `backup/` (OpenSprinkler back
 2. ~~Check the relays~~ ✅ No relay lights during boot, and each zone switches the expected relay channel. Phase 2 is done.
 3. **Phase 3, zone daemon:** a small C or Rust service that owns the relays and enforces the safety rules: max run time, one zone at a time, watchdog, and no schedules until time is synced. It will import the two OpenSprinkler programs ("Weekly" and "Critical spots").
 4. **Phase 4, touch UI:** Slint (Rust) screens for the zone list, manual run, schedule editor and status. The display test works on the panel.
-5. **Phase 5, hardening:** read-only root, a separate `/data` partition, and A/B updates that roll back automatically.
+5. **Phase 5, hardening:** ~~read-only root and a separate `/data` partition~~ ✅; next, A/B updates that roll back automatically.
 
-The original OpenSprinkler card stays untouched the whole time. Swapping it back in restores normal watering in about two minutes.
+The original OpenSprinkler card now runs hobbes (the first card failed). Its full image is saved in `backup/`, so OpenSprinkler can still be restored by flashing it to any 64 GB card.

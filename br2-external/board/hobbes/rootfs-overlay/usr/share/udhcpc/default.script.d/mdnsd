@@ -1,0 +1,12 @@
+#!/bin/sh
+# udhcpc hook: restart mdnsd once Wi-Fi has an address.
+#
+# mdnsd starts at boot before Wi-Fi connects. When the address arrives it
+# hears its own announcements, mistakes them for another "hobbes", and
+# renames itself hobbes-2 -- so hobbes.local stops working. Starting it
+# again with the address already in place avoids that.
+
+[ "$1" = bound ] || exit 0
+[ -x /etc/init.d/S50mdnsd ] || exit 0
+/etc/init.d/S50mdnsd restart >/dev/null 2>&1
+exit 0

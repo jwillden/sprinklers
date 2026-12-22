@@ -1,5 +1,5 @@
 [workspace]
-members = ["zoned", "ui"]
+members = ["zoned", "ui", "web"]
 # Picks dependency versions that build with rust-version below.
 resolver = "3"
 

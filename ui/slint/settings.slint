@@ -53,6 +53,7 @@ export component SettingsPage inherits Rectangle {
     callback open-rain-delay();
     callback open-seasonal();
     callback open-saver();
+    callback open-phone();
 
     background: Colors.background;
 
@@ -86,6 +87,12 @@ export component SettingsPage inherits Rectangle {
             value: root.saver-minutes == 0 ? "Off"
                 : root.saver-minutes == 1 ? "After 1 minute" : "After " + root.saver-minutes + " minutes";
             clicked => { root.open-saver(); }
+        }
+
+        SettingRow {
+            title: "Phone access";
+            value: "Address and PIN";
+            clicked => { root.open-phone(); }
         }
 
         Text {

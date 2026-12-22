@@ -236,6 +236,52 @@ fn show_log(app: &AppWindow, rows: &VecModel<LogRow>, run_log: &mut RunLog, entr
     run_log.show_detail(app);
 }
 
+/// "http://hobbes.local  or  http://192.168.1.7"
+fn phone_address() -> String {
+    let host = std::fs::read_to_string("/etc/hostname").unwrap_or_default();
+    let host = host.trim();
+    let mut text = if host.is_empty() { String::new() } else { format!("http://{host}.local") };
+    if let Some(ip) = ipv4_address() {
+        if !text.is_empty() {
+            text += "  or  ";
+        }
+        text += &format!("http://{ip}");
+    }
+    if text.is_empty() {
+        "(not on the network)".into()
+    } else {
+        text
+    }
+}
+
+/// The first IPv4 address that isn't loopback.
+fn ipv4_address() -> Option<std::net::Ipv4Addr> {
+    let mut list: *mut libc::ifaddrs = std::ptr::null_mut();
+    // SAFETY: getifaddrs fills `list`, which is freed below; each node is
+    // only read while the list is alive.
+    unsafe {
+        if libc::getifaddrs(&mut list) != 0 {
+            return None;
+        }
+        let mut found = None;
+        let mut node = list;
+        while !node.is_null() {
+            let addr = (*node).ifa_addr;
+            if !addr.is_null() && i32::from((*addr).sa_family) == libc::AF_INET {
+                let sin = &*(addr as *const libc::sockaddr_in);
+                let ip = std::net::Ipv4Addr::from(u32::from_be(sin.sin_addr.s_addr));
+                if !ip.is_loopback() {
+                    found = Some(ip);
+                    break;
+                }
+            }
+            node = (*node).ifa_next;
+        }
+        libc::freeifaddrs(list);
+        found
+    }
+}
+
 /// zone → seconds, from LAST_RUN_FILE. Missing or unreadable means none.
 fn load_last_run() -> HashMap<i32, i32> {
     std::fs::read_to_string(LAST_RUN_FILE)
@@ -451,6 +497,21 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         });
     }
     let log_fetching = Cell::new(false);
+
+    // Phone access: the address and PIN, read fresh each time it's opened.
+    {
+        let app_weak = app.as_weak();
+        let show_phone = move |new_pin: bool| {
+            let Some(app) = app_weak.upgrade() else { return };
+            let path = std::path::Path::new(zoned::pin::PIN_FILE);
+            let pin = if new_pin { zoned::pin::replace(path) } else { zoned::pin::get_or_create(path) };
+            app.set_phone_pin(pin.unwrap_or_else(|e| format!("({e})")).into());
+            app.set_phone_address(phone_address().into());
+        };
+        let refresh = show_phone.clone();
+        app.on_phone_refresh(move || refresh(false));
+        app.on_phone_new_pin(move || show_phone(true));
+    }
 
     // Screen saver delay, changed from the Settings pop-up.
     app.set_saver_minutes(load_saver_minutes());

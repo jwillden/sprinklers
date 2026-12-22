@@ -72,6 +72,11 @@ pub struct Schedule {
     pub programs: Vec<Program>,
 }
 
+/// Longest program name, in characters.
+pub const MAX_NAME: usize = 30;
+/// Most start times a program can have.
+pub const MAX_START_TIMES: usize = 4;
+
 /// "HH:MM" to minutes after midnight.
 pub fn parse_hhmm(s: &str) -> Result<u16> {
     let bad = || format!("bad time {s:?}, expected HH:MM");
@@ -115,6 +120,13 @@ impl Schedule {
             let err = |msg: String| format!("program {:?}: {msg}", p.name);
             if !names.insert(&p.name) {
                 return Err(err("name used twice".into()).into());
+            }
+            let len = p.name.trim().chars().count();
+            if len == 0 || len > MAX_NAME || p.name.trim() != p.name {
+                return Err(err(format!("name must be 1 to {MAX_NAME} characters, no spaces at the ends")).into());
+            }
+            if p.start_times.len() > MAX_START_TIMES {
+                return Err(err(format!("at most {MAX_START_TIMES} start times")).into());
             }
             for t in &p.start_times {
                 parse_hhmm(t).map_err(|e| err(e.to_string()))?;
@@ -240,6 +252,15 @@ mod tests {
             {"name":"A","enabled":true,"days":[],"start_times":[],"zones":[]}]}"#;
         assert!(Schedule::from_json(dup).is_err());
         assert!(Schedule::from_json(r#"{"programs":[],"extra":1}"#).is_err());
+        let named = |name: &str| {
+            format!(r#"{{"programs":[{{"name":{name:?},"enabled":true,"days":[],"start_times":[],"zones":[]}}]}}"#)
+        };
+        assert!(Schedule::from_json(&named("Front lawn")).is_ok());
+        assert!(Schedule::from_json(&named("")).is_err());
+        assert!(Schedule::from_json(&named(" Padded")).is_err());
+        assert!(Schedule::from_json(&named(&"x".repeat(31))).is_err());
+        let five = r#""01:00","02:00","03:00","04:00","05:00""#;
+        assert!(Schedule::from_json(&base(r#"{"zone":1,"minutes":10}"#, five)).is_err());
     }
 
     #[test]
