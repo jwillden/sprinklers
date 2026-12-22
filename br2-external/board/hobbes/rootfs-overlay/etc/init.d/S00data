@@ -1,0 +1,38 @@
+#!/bin/sh
+# Check and mount /data, the only writable storage: the root filesystem is
+# read-only. /data holds the programs, UI settings, SSH host keys, the saved
+# clock, the RNG seed and chrony's drift file.
+#
+# If /data can't be mounted, the system still boots and manual runs still
+# work; zoned just has no programs until it's fixed.
+
+DEV=/dev/mmcblk0p4
+
+start() {
+	printf "Mounting /data: "
+	# -p makes only safe repairs (e.g. after a power cut). Exit code 4 or
+	# more means it needs more than that; -y accepts every repair.
+	fsck.ext4 -p $DEV >/dev/null 2>&1
+	if [ $? -ge 4 ]; then
+		fsck.ext4 -y $DEV >/dev/null 2>&1
+	fi
+	if ! mount -t ext4 -o noatime $DEV /data; then
+		echo "FAIL (no programs or settings this boot)"
+		return 1
+	fi
+	mkdir -p /data/sprinkler /data/dropbear /data/seedrng /data/chrony
+	chown chrony:chrony /data/chrony 2>/dev/null
+	echo "OK"
+}
+
+stop() {
+	printf "Unmounting /data: "
+	sync
+	umount /data && echo "OK" || echo "FAIL"
+}
+
+case "$1" in
+	start) start ;;
+	stop) stop ;;
+	*) echo "Usage: $0 {start|stop}"; exit 1 ;;
+esac

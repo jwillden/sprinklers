@@ -4,7 +4,7 @@
 # 1970 while chrony waits for the network. Schedules must still wait for a
 # real NTP sync (PLAN.md safety rule 5).
 
-FILE=/etc/fake-hwclock.data
+FILE=/data/fake-hwclock.data
 PIDFILE=/run/fake-hwclock.pid
 INTERVAL=3600
 

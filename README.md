@@ -8,7 +8,7 @@ The full plan, hardware notes and safety rules are in [`PLAN.md`](PLAN.md). This
 
 OpenSprinkler on full Debian works, but it's a 64 GB general-purpose OS doing one job. The goal is a system that:
 
-- **boots fast and survives power cuts** (small image, read-only root later),
+- **boots fast and survives power cuts** (small image, read-only root),
 - **can never leave a valve stuck open** (relays forced off at power-on, a hard cap on run time, one zone at a time, hardware watchdog),
 - **has a simple touchscreen UI** right at the controller, no phone or browser needed.
 

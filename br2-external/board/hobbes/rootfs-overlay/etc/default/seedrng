@@ -1,0 +1,2 @@
+# The root filesystem is read-only; keep the RNG seed on /data.
+SEEDRNG_ARGS="--seed-dir=/data/seedrng"

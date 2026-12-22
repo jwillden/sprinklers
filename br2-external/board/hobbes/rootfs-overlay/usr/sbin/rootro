@@ -1,0 +1,4 @@
+#!/bin/sh
+# Put the root filesystem back to read-only after rootrw.
+sync
+mount -o remount,ro / && echo "/ is read-only."

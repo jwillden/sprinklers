@@ -1,0 +1,57 @@
+# SD card layout for hobbes (PLAN.md, Phase 5).
+#
+#   p1  boot      FAT, firmware + kernel                       64 MB
+#   p2  rootfs-a  system, mounted read-only                   256 MB
+#   p3  rootfs-b  second system slot for A/B updates (empty)   256 MB
+#   p4  data      programs, settings, keys: the only writable  128 MB
+#
+# The layout is fixed from here on, so A/B updates can be added without
+# repartitioning the card.
+
+image boot.vfat {
+	vfat {
+		files = {
+#BOOT_FILES#
+		}
+	}
+	size = 64M
+}
+
+image data.ext4 {
+	empty = true
+	ext4 {
+		label = "data"
+		use-mke2fs = true
+	}
+	size = 128M
+}
+
+image sdcard.img {
+	hdimage {
+		# Start partitions on 4 MB boundaries, the SD card's erase-block
+		# size, for speed and less wear.
+		align = 4M
+	}
+
+	partition boot {
+		partition-type = 0xC
+		bootable = "true"
+		image = "boot.vfat"
+	}
+
+	partition rootfs-a {
+		partition-type = 0x83
+		image = "rootfs.ext4"
+		size = 256M
+	}
+
+	partition rootfs-b {
+		partition-type = 0x83
+		size = 256M
+	}
+
+	partition data {
+		partition-type = 0x83
+		image = "data.ext4"
+	}
+}

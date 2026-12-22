@@ -10,7 +10,7 @@ Replace OpenSprinkler on **hobbes** (Raspberry Pi 3 Model B Plus Rev 1.4) with a
 - [x] Phase 2: Minimal image boots — done 2026-12-21: Wi-Fi, SSH, time sync, display and touch work; no relay lights during boot; every zone's relay clicks on the expected channel
 - [x] Phase 3: Zone daemon — `zoned` (Rust), done 2026-12-21: relays, one zone at a time, 60-minute cap, watchdog, clock-sync gate, schedules, control socket and `zonectl`. Live tests passed: a timed run ends on its own, `stop` is immediate, and killing zoned mid-run resets the board within ~15 s with every relay off; after the reset, schedules stayed paused until chrony synced the clock
 - [x] Phase 4: Touch UI — working on hobbes 2026-12-21: home screen (zone tiles, status bar with clock, sync state, countdown and Stop), run pop-up (minutes/seconds steppers that speed up when held; each zone remembers its last run time in `/data`), and schedule screens (program list with on/off switches, editor for days, up to 4 start times and minutes per zone, delete with confirmation). Not yet: renaming programs (needs an on-screen keyboard; new ones are "Program N"), and custom zone order (programs run in zone order)
-- [ ] Phase 5: Hardening
+- [ ] Phase 5: Hardening (read-only root + `/data` done; A/B updates next)
 
 ## Open questions (answer before Phase 2)
 
@@ -127,5 +127,9 @@ Slint screens: zone list, manual run (with duration), schedule editor, status/cu
 Notes from the display test: the vc4 framebuffer is 16-bit RGB565 at 1024×600; zoneui scales the touch controller's range to the screen, and taps land correctly. Slint's font lookup links fontconfig and panics with no system font installed, so the image includes DejaVu Sans even though zoneui embeds its own fonts.
 
 ### Phase 5 — Hardening (one evening)
-- Read-only root, `/data` partition for config and logs
+- [x] Read-only root, `/data` partition for config and state. SD card layout:
+  boot (64 MB), rootfs-a (256 MB), rootfs-b (256 MB, reserved for A/B), data
+  (128 MB, ext4, checked by `S00data` each boot). `/data` holds programs, UI
+  settings, SSH host keys, the saved clock, the RNG seed and chrony's drift.
+  Logs stay in RAM (`/var/log` -> `/tmp`). `rootrw` / `rootro` for maintenance.
 - A/B updates with RAUC or SWUpdate so a bad update rolls itself back

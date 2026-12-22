@@ -1,0 +1,4 @@
+#!/bin/sh
+# Make the root filesystem writable for maintenance. Run rootro when done;
+# a reboot also puts it back to read-only.
+mount -o remount,rw / && echo "/ is writable. Run rootro when done."
