@@ -5,7 +5,6 @@
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read};
 use std::os::fd::AsRawFd;
-use std::sync::mpsc::Sender;
 use std::thread;
 
 const EV_SYN: u16 = 0;
@@ -29,8 +28,6 @@ pub struct Touch {
     pub phase: Phase,
     pub x: f32,
     pub y: f32,
-    /// Raw controller coordinates, for checking the calibration.
-    pub raw: (i32, i32),
 }
 
 #[repr(C)]
@@ -80,8 +77,14 @@ impl TouchDevice {
         format!("touch {} x {:?} y {:?}", self.path, self.x_range, self.y_range)
     }
 
-    /// Read events on a thread and send touches, scaled to width×height.
-    pub fn spawn(mut self, width: usize, height: usize, tx: Sender<Touch>) {
+    /// Read events on a thread and pass touches, scaled to width×height, to
+    /// `on_touch`. It returns false to stop.
+    pub fn spawn(
+        mut self,
+        width: usize,
+        height: usize,
+        mut on_touch: impl FnMut(Touch) -> bool + Send + 'static,
+    ) {
         let scale = |v: i32, (lo, hi): (i32, i32), size: usize| {
             let f = (v - lo) as f32 / (hi - lo) as f32;
             (f * (size as f32 - 1.0)).clamp(0.0, size as f32 - 1.0)
@@ -115,9 +118,8 @@ impl TouchDevice {
                             phase,
                             x: scale(x, self.x_range, width),
                             y: scale(y, self.y_range, height),
-                            raw: (x, y),
                         };
-                        if tx.send(t).is_err() {
+                        if !on_touch(t) {
                             return;
                         }
                     }

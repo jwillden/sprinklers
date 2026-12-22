@@ -4,24 +4,36 @@
 //! Slint draws with its software renderer into a buffer in memory, which is
 //! copied to the framebuffer. Touch comes from evdev. No display server.
 
+mod client;
 mod fb;
 mod touch;
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
+use serde_json::Value;
 use slint::platform::software_renderer::{
     MinimalSoftwareWindow, RepaintBufferType, Rgb565Pixel, SoftwareRenderer, TargetPixel,
 };
 use slint::platform::{Platform, PointerEventButton, WindowAdapter, WindowEvent};
-use slint::{LogicalPosition, PhysicalSize};
+use slint::{LogicalPosition, Model, PhysicalSize, VecModel};
+use zoned::protocol::Request;
 
+use client::Reply;
 use fb::{Bgrx, ConsoleGraphics, Framebuffer};
-use touch::{Phase, TouchDevice};
+use touch::{Phase, Touch, TouchDevice};
 
 slint::include_modules!();
+
+/// Each zone's last manual run time, so its pop-up reopens with it.
+const LAST_RUN_FILE: &str = "/data/sprinkler/ui-last-run.json";
+
+/// How long an error message stays in the status bar.
+const MESSAGE_TIME: Duration = Duration::from_secs(6);
 
 struct Hobbes {
     window: Rc<MinimalSoftwareWindow>,
@@ -38,6 +50,12 @@ impl Platform for Hobbes {
     }
 }
 
+/// Everything the main loop waits for.
+enum Event {
+    Touch(Touch),
+    Zoned(Reply),
+}
+
 /// The in-memory frame, in the framebuffer's pixel format.
 enum Pixels {
     Rgb565(Vec<Rgb565Pixel>),
@@ -51,6 +69,92 @@ fn draw<T: TargetPixel>(renderer: &SoftwareRenderer, pixels: &mut [T], fb: &mut 
     let y0 = o.y.max(0) as usize;
     let y1 = (o.y + s.height as i32).max(0) as usize;
     fb.show_rows(pixels, y0, y1);
+}
+
+/// "2026-12-21 20:48:09 MST" → "8:48 PM"
+fn clock_text(local_time: &str) -> String {
+    let hm = local_time.get(11..16).unwrap_or("");
+    let (h, m) = hm.split_once(':').unwrap_or(("", ""));
+    match h.parse::<u32>() {
+        Ok(h) => format!("{}:{m} {}", if h % 12 == 0 { 12 } else { h % 12 }, if h < 12 { "AM" } else { "PM" }),
+        Err(_) => "--:--".into(),
+    }
+}
+
+/// 272 → "4:32"
+fn mm_ss(secs: u64) -> String {
+    format!("{}:{:02}", secs / 60, secs % 60)
+}
+
+/// Show zoned's status on screen.
+fn show_status(app: &AppWindow, zones: &VecModel<ZoneTile>, v: &Value) {
+    app.set_connected(true);
+    app.set_synced(v["time_synced"].as_bool().unwrap_or(false));
+    app.set_clock(clock_text(v["local_time"].as_str().unwrap_or("")).into());
+
+    let active = &v["running"]["active"];
+    let active_zone = active["zone"].as_i64().unwrap_or(0) as i32;
+    app.set_active_zone(active_zone);
+    app.set_active_name(active["name"].as_str().unwrap_or("").into());
+    app.set_remaining(mm_ss(active["remaining_seconds"].as_u64().unwrap_or(0)).into());
+    app.set_active_source(
+        match active["source"]["kind"].as_str() {
+            Some("program") => active["source"]["program"].as_str().unwrap_or("program").to_string(),
+            _ => "manual run".to_string(),
+        }
+        .into(),
+    );
+
+    let queued: Vec<i64> = v["running"]["queue"]
+        .as_array()
+        .map(|q| q.iter().filter_map(|r| r["zone"].as_i64()).collect())
+        .unwrap_or_default();
+    let tiles: Vec<ZoneTile> = v["zones"]
+        .as_array()
+        .map(|zs| {
+            zs.iter()
+                .map(|z| {
+                    let number = z["zone"].as_i64().unwrap_or(0);
+                    ZoneTile {
+                        number: number as i32,
+                        name: z["name"].as_str().unwrap_or("?").into(),
+                        running: number as i32 == active_zone,
+                        queued: queued.contains(&number),
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    // Update rows in place so Slint only redraws tiles that changed.
+    if zones.row_count() != tiles.len() {
+        zones.set_vec(tiles);
+    } else {
+        for (i, t) in tiles.into_iter().enumerate() {
+            if zones.row_data(i).as_ref() != Some(&t) {
+                zones.set_row_data(i, t);
+            }
+        }
+    }
+}
+
+/// zone → seconds, from LAST_RUN_FILE. Missing or unreadable means none.
+fn load_last_run() -> HashMap<i32, i32> {
+    std::fs::read_to_string(LAST_RUN_FILE)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+/// Write the file whole, then rename, so a power cut can't leave it half-written.
+fn save_last_run(last_run: &HashMap<i32, i32>) {
+    let tmp = format!("{LAST_RUN_FILE}.tmp");
+    let result = serde_json::to_string(last_run)
+        .map_err(std::io::Error::other)
+        .and_then(|text| std::fs::write(&tmp, text))
+        .and_then(|()| std::fs::rename(&tmp, LAST_RUN_FILE));
+    if let Err(e) = result {
+        eprintln!("zoneui: couldn't save {LAST_RUN_FILE}: {e}");
+    }
 }
 
 fn main() {
@@ -73,10 +177,57 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         .map_err(|e| format!("set_platform: {e}"))?;
 
     let app = AppWindow::new()?;
-    let (tx, rx) = mpsc::channel();
+    let zones = Rc::new(VecModel::<ZoneTile>::default());
+    app.set_zones(zones.clone().into());
+    app.set_clock("--:--".into());
+
+    let (tx, rx) = mpsc::channel::<Event>();
+    let touch_tx = tx.clone();
     let touch = TouchDevice::find()?;
-    app.set_device_info(format!("{} · {}", fb.info(), touch.info()).into());
-    touch.spawn(w, h, tx);
+    eprintln!("zoneui: {}; {}", fb.info(), touch.info());
+    touch.spawn(w, h, move |t| touch_tx.send(Event::Touch(t)).is_ok());
+    let zoned = client::spawn(move |r| tx.send(Event::Zoned(r)).is_ok());
+    zoned.send(Request::Status)?;
+
+    // Each zone's pop-up opens with the duration it was last run for.
+    let last_run = Rc::new(RefCell::new(load_last_run()));
+    {
+        let last_run = last_run.clone();
+        app.on_last_duration(move |zone| last_run.borrow().get(&zone).copied().unwrap_or(0));
+    }
+    {
+        let zoned = zoned.clone();
+        app.on_run_zone(move |zone, seconds| {
+            let mut last = last_run.borrow_mut();
+            if last.insert(zone, seconds) != Some(seconds) {
+                save_last_run(&last);
+            }
+            let _ = zoned.send(Request::Run { zone: zone as u8, seconds: seconds.max(0) as u64 });
+        });
+    }
+    {
+        let zoned = zoned.clone();
+        app.on_stop_all(move || {
+            let _ = zoned.send(Request::Stop);
+        });
+    }
+
+    let message_timer = slint::Timer::default();
+    let show_message = {
+        let app = app.as_weak();
+        move |msg: String| {
+            if let Some(app) = app.upgrade() {
+                app.set_message(msg.into());
+            }
+            let app = app.clone();
+            message_timer.start(slint::TimerMode::SingleShot, MESSAGE_TIME, move || {
+                if let Some(app) = app.upgrade() {
+                    app.set_message("".into());
+                }
+            });
+        }
+    };
+
     app.show()?;
 
     let term = Arc::new(AtomicBool::new(false));
@@ -96,7 +247,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             Pixels::Bgrx(p) => draw(renderer, p, &mut fb),
         });
 
-        // Sleep until a touch arrives or Slint has a timer or animation due.
+        // Sleep until a touch or reply arrives, or Slint has a timer or
+        // animation due.
         let wait = if window.has_active_animations() {
             Duration::from_millis(16)
         } else {
@@ -105,26 +257,68 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 .min(Duration::from_millis(250))
         };
         let mut next = rx.recv_timeout(wait).ok();
-        while let Some(t) = next {
-            let position = LogicalPosition::new(t.x, t.y);
-            let event = match t.phase {
-                Phase::Down => WindowEvent::PointerPressed { position, button: PointerEventButton::Left },
-                Phase::Move => WindowEvent::PointerMoved { position },
-                Phase::Up => WindowEvent::PointerReleased { position, button: PointerEventButton::Left },
-            };
-            if t.phase == Phase::Down {
-                // Move first, so Slint knows which element is under the finger.
-                window.window().dispatch_event(WindowEvent::PointerMoved { position });
+        while let Some(event) = next {
+            match event {
+                Event::Touch(t) => {
+                    let position = LogicalPosition::new(t.x, t.y);
+                    let w = window.window();
+                    match t.phase {
+                        Phase::Down => {
+                            // Move first, so Slint knows what's under the finger.
+                            w.dispatch_event(WindowEvent::PointerMoved { position });
+                            w.dispatch_event(WindowEvent::PointerPressed {
+                                position,
+                                button: PointerEventButton::Left,
+                            });
+                        }
+                        Phase::Move => w.dispatch_event(WindowEvent::PointerMoved { position }),
+                        Phase::Up => {
+                            w.dispatch_event(WindowEvent::PointerReleased {
+                                position,
+                                button: PointerEventButton::Left,
+                            });
+                            w.dispatch_event(WindowEvent::PointerExited);
+                        }
+                    }
+                }
+                Event::Zoned(Reply::Status(v)) => show_status(&app, &zones, &v),
+                Event::Zoned(Reply::Refused(e)) => show_message(format!("Not started: {e}")),
+                Event::Zoned(Reply::Offline(e)) => {
+                    if app.get_connected() {
+                        eprintln!("zoneui: zoned not responding: {e}");
+                    }
+                    app.set_connected(false);
+                }
             }
-            window.window().dispatch_event(event);
-            if t.phase == Phase::Up {
-                window.window().dispatch_event(WindowEvent::PointerExited);
-            }
-            app.set_touch_info(
-                format!("{:?} at ({:.0}, {:.0}), raw {:?}", t.phase, t.x, t.y, t.raw).into(),
-            );
             next = rx.try_recv().ok();
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clock() {
+        assert_eq!(clock_text("2026-12-21 20:48:09 MST"), "8:48 PM");
+        assert_eq!(clock_text("2026-12-21 00:05:00 MST"), "12:05 AM");
+        assert_eq!(clock_text("2026-12-21 12:30:00 MST"), "12:30 PM");
+        assert_eq!(clock_text(""), "--:--");
+    }
+
+    #[test]
+    fn last_run_file_round_trips() {
+        let m: HashMap<i32, i32> = [(3, 3), (8, 600)].into();
+        let text = serde_json::to_string(&m).unwrap();
+        assert_eq!(serde_json::from_str::<HashMap<i32, i32>>(&text).unwrap(), m);
+    }
+
+    #[test]
+    fn durations() {
+        assert_eq!(mm_ss(272), "4:32");
+        assert_eq!(mm_ss(3600), "60:00");
+        assert_eq!(mm_ss(5), "0:05");
+    }
 }

@@ -5431,9 +5431,11 @@ name = "zoneui"
 version = "0.1.0"
 dependencies = [
  "libc",
+ "serde_json",
  "signal-hook",
  "slint",
  "slint-build",
+ "zoned",
 ]
 
 [[package]]

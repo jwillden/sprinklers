@@ -10,6 +10,8 @@ rust-version.workspace = true
 
 [dependencies]
 libc = "0.2"
+serde_json = "1"
+zoned = { path = "../zoned" }
 signal-hook = "0.3"
 # 1.16.1 is the newest Slint that builds with Rust 1.88. Software renderer
 # only: zoneui supplies its own platform (framebuffer + evdev touch).

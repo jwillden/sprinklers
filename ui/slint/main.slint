@@ -1,71 +1,411 @@
-// Display test screen: checks drawing, fonts and touch on the 10.1" panel.
+// hobbes touchscreen UI, 1024×600 landscape. Touch targets are at least 72 px.
 import "../fonts/DejaVuSans.ttf";
 import "../fonts/DejaVuSans-Bold.ttf";
 
-component TestButton inherits Rectangle {
-    in property <string> label;
-    callback clicked;
+export struct ZoneTile {
+    number: int,
+    name: string,
+    running: bool,
+    queued: bool,
+}
 
-    border-radius: 16px;
-    background: touch.pressed ? #2f80ed : #1e2a38;
+global Colors {
+    out property <color> background: #0f1720;
+    out property <color> bar: #16212d;
+    out property <color> tile: #1e2a38;
+    out property <color> tile-pressed: #2a3a4c;
+    out property <color> border: #2a3a4c;
+    out property <color> text: #ffffff;
+    out property <color> muted: #9fb3c8;
+    out property <color> faint: #5f7387;
+    out property <color> running: #1f6f43;
+    out property <color> ok: #6fcf97;
+    out property <color> warn: #f2c94c;
+    out property <color> primary: #2f80ed;
+    out property <color> danger: #c0392b;
+}
 
-    touch := TouchArea {
-        clicked => { root.clicked(); }
-    }
+component BigButton inherits Rectangle {
+    in property <string> text;
+    in property <color> fill: Colors.tile;
+    in property <bool> enabled: true;
+    in property <length> font-size: 30px;
+    callback activated;
+
+    border-radius: 14px;
+    background: !root.enabled ? #151d27 : touch.pressed ? root.fill.brighter(30%) : root.fill;
 
     Text {
         width: parent.width;
         height: parent.height;
-        text: root.label;
-        font-size: 32px;
-        color: white;
+        text: root.text;
+        font-size: root.font-size;
+        font-weight: 700;
+        color: root.enabled ? Colors.text : Colors.faint;
         horizontal-alignment: center;
         vertical-alignment: center;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.activated(); }
+    }
+}
+
+// A + or − button: one step on press, then repeats while held, faster the
+// longer it's held.
+component RepeatButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    callback step;
+    property <bool> repeating;
+    property <int> repeats;
+
+    height: 72px;
+    border-radius: 14px;
+    background: !root.enabled ? #151d27 : touch.pressed ? Colors.primary : Colors.tile;
+
+    Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.text;
+        font-size: 48px;
+        font-weight: 700;
+        color: root.enabled ? Colors.text : Colors.faint;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) {
+                root.step();
+            } else if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) {
+                root.repeating = false;
+                root.repeats = 0;
+            }
+        }
+    }
+
+    Timer {
+        interval: 450ms;
+        running: touch.pressed && !root.repeating;
+        triggered => { root.repeating = true; }
+    }
+
+    Timer {
+        interval: root.repeats < 5 ? 200ms : root.repeats < 15 ? 100ms : 40ms;
+        running: touch.pressed && root.repeating && root.enabled;
+        triggered => {
+            root.repeats += 1;
+            root.step();
+        }
+    }
+}
+
+// A number box with + above and − below.
+component Stepper inherits VerticalLayout {
+    in property <string> unit;
+    in property <int> maximum;
+    in property <int> step: 1;
+    in property <bool> pad;
+    in-out property <int> value;
+
+    width: 170px;
+    spacing: 10px;
+
+    Text {
+        text: root.unit;
+        font-size: 20px;
+        color: Colors.muted;
+        horizontal-alignment: center;
+    }
+
+    RepeatButton {
+        text: "+";
+        enabled: root.value < root.maximum;
+        step => { root.value = Math.min(root.maximum, root.value + root.step); }
+    }
+
+    Rectangle {
+        height: 100px;
+        border-radius: 14px;
+        background: #0b1118;
+        border-width: 2px;
+        border-color: Colors.border;
+
+        Text {
+            width: parent.width;
+            height: parent.height;
+            text: (root.pad && root.value < 10 ? "0" : "") + root.value;
+            font-size: 64px;
+            font-weight: 700;
+            color: Colors.text;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    RepeatButton {
+        text: "−";
+        enabled: root.value > 0;
+        step => { root.value = Math.max(0, root.value - root.step); }
+    }
+}
+
+component ZoneButton inherits Rectangle {
+    in property <ZoneTile> tile;
+    in property <string> remaining;
+    callback clicked;
+
+    border-radius: 18px;
+    background: root.tile.running ? Colors.running : touch.pressed ? Colors.tile-pressed : Colors.tile;
+    border-width: root.tile.queued ? 3px : 0px;
+    border-color: Colors.ok;
+
+    VerticalLayout {
+        padding: 20px;
+        spacing: 8px;
+
+        Text {
+            text: "Zone " + root.tile.number;
+            font-size: 22px;
+            color: root.tile.running ? Colors.text : Colors.muted;
+        }
+
+        Text {
+            text: root.tile.name;
+            font-size: 32px;
+            font-weight: 700;
+            color: Colors.text;
+            wrap: word-wrap;
+            vertical-stretch: 1;
+        }
+
+        Text {
+            text: root.tile.running ? "Running · " + root.remaining + " left"
+                : root.tile.queued ? "Queued" : "Tap to run";
+            font-size: 20px;
+            color: root.tile.running ? Colors.text : Colors.faint;
+        }
+    }
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
     }
 }
 
 export component AppWindow inherits Window {
     width: 1024px;
     height: 600px;
-    background: #0f1720;
+    background: Colors.background;
     default-font-family: "DejaVu Sans";
 
-    in-out property <int> taps;
-    in property <string> touch-info: "Touch the screen";
-    in property <string> device-info;
+    // Set from zoned's status.
+    in property <[ZoneTile]> zones;
+    in property <string> clock;
+    in property <bool> connected;
+    in property <bool> synced;
+    in property <int> active-zone;
+    in property <string> active-name;
+    in property <string> active-source;
+    in property <string> remaining;
+    in property <string> message;
 
-    VerticalLayout {
-        padding: 32px;
-        spacing: 24px;
+    callback run-zone(int, int);  // zone, seconds
+    callback stop-all();
+    // The duration in seconds this zone was last run for (0 if never).
+    pure callback last-duration(int) -> int;
 
-        Text {
-            text: "hobbes · display test";
-            font-size: 40px;
-            font-weight: 700;
-            color: white;
+    property <bool> popup-open;
+    property <int> popup-zone;
+    property <string> popup-name;
+    property <int> popup-minutes;
+    property <int> popup-seconds;
+
+    changed popup-minutes => {
+        if (self.popup-minutes >= 60) {
+            self.popup-seconds = 0;
         }
-        Text {
-            text: root.touch-info;
-            font-size: 28px;
-            color: #9fb3c8;
-        }
+    }
+
+    // Status bar
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: 96px;
+        background: Colors.bar;
+
         HorizontalLayout {
+            padding-left: 24px;
+            padding-right: 12px;
+            padding-top: 12px;
+            padding-bottom: 12px;
             spacing: 24px;
-            height: 180px;
-            for n in [1, 2, 3, 4]: TestButton {
-                label: "Button " + n;
-                clicked => { root.taps += 1; }
+
+            VerticalLayout {
+                alignment: center;
+                width: 230px;
+
+                Text {
+                    text: root.clock;
+                    font-size: 38px;
+                    font-weight: 700;
+                    color: Colors.text;
+                }
+
+                Text {
+                    text: !root.connected ? "Zone daemon not responding"
+                        : root.synced ? "Clock synced" : "Waiting for time sync";
+                    font-size: 17px;
+                    color: root.connected && root.synced ? Colors.ok : Colors.warn;
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+
+                Text {
+                    text: root.active-zone > 0 ? "Running: " + root.active-name : "All zones off";
+                    font-size: 30px;
+                    font-weight: 700;
+                    color: Colors.text;
+                }
+
+                Text {
+                    text: root.message != "" ? root.message
+                        : root.active-zone > 0 ? root.remaining + " left · " + root.active-source : "";
+                    font-size: 20px;
+                    color: root.message != "" ? Colors.warn : Colors.muted;
+                }
+            }
+
+            if root.active-zone > 0: BigButton {
+                width: 190px;
+                text: "STOP";
+                font-size: 34px;
+                fill: Colors.danger;
+                activated => { root.stop-all(); }
             }
         }
-        Text {
-            text: "Taps: " + root.taps;
-            font-size: 32px;
-            color: white;
+    }
+
+    // Zone tiles: 4 columns, 2 rows
+    Rectangle {
+        property <length> gap: 16px;
+        property <length> tile-width: (self.width - 3 * self.gap) / 4;
+        property <length> tile-height: (self.height - self.gap) / 2;
+
+        x: 24px;
+        y: 96px + 24px;
+        width: parent.width - 48px;
+        height: parent.height - 96px - 48px;
+
+        for tile[i] in root.zones: ZoneButton {
+            x: Math.mod(i, 4) * (parent.tile-width + parent.gap);
+            y: Math.floor(i / 4) * (parent.tile-height + parent.gap);
+            width: parent.tile-width;
+            height: parent.tile-height;
+            tile: tile;
+            remaining: tile.number == root.active-zone ? root.remaining : "";
+            clicked => {
+                root.popup-zone = tile.number;
+                root.popup-name = tile.name;
+                root.popup-minutes = Math.floor(root.last-duration(tile.number) / 60);
+                root.popup-seconds = Math.mod(root.last-duration(tile.number), 60);
+                root.popup-open = true;
+            }
         }
-        Text {
-            text: root.device-info;
-            font-size: 20px;
-            color: #5f7387;
+    }
+
+    // Run pop-up
+    if root.popup-open: Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: #000000b0;
+
+        // Taps outside the panel do nothing.
+        TouchArea { }
+
+        Rectangle {
+            width: 600px;
+            height: 560px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            border-radius: 24px;
+            background: Colors.bar;
+            border-width: 2px;
+            border-color: Colors.border;
+
+            VerticalLayout {
+                padding: 24px;
+                spacing: 16px;
+
+                Text {
+                    text: "Run " + root.popup-name;
+                    font-size: 32px;
+                    font-weight: 700;
+                    color: Colors.text;
+                    horizontal-alignment: center;
+                }
+
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 28px;
+
+                    Stepper {
+                        unit: "minutes";
+                        maximum: 60;
+                        value <=> root.popup-minutes;
+                    }
+
+                    Text {
+                        text: ":";
+                        font-size: 64px;
+                        font-weight: 700;
+                        color: Colors.text;
+                        vertical-alignment: center;
+                    }
+
+                    Stepper {
+                        unit: "seconds";
+                        maximum: root.popup-minutes >= 60 ? 0 : 59;
+                        pad: true;
+                        value <=> root.popup-seconds;
+                    }
+                }
+
+                Text {
+                    text: root.active-zone > 0 && root.active-zone != root.popup-zone
+                        ? "This stops " + root.active-name + "." : " ";
+                    font-size: 20px;
+                    color: Colors.warn;
+                    horizontal-alignment: center;
+                }
+
+                HorizontalLayout {
+                    spacing: 20px;
+                    height: 80px;
+
+                    BigButton {
+                        text: "Cancel";
+                        activated => { root.popup-open = false; }
+                    }
+
+                    BigButton {
+                        text: "Run";
+                        fill: Colors.running;
+                        enabled: root.popup-minutes * 60 + root.popup-seconds > 0;
+                        activated => {
+                            root.run-zone(root.popup-zone, root.popup-minutes * 60 + root.popup-seconds);
+                            root.popup-open = false;
+                        }
+                    }
+                }
+            }
         }
     }
 }

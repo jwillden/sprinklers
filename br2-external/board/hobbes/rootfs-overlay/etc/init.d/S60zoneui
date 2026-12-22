@@ -1,0 +1,27 @@
+#!/bin/sh
+# Touchscreen UI. A small loop restarts it if it ever exits. It only talks
+# to zoned, so it can't switch relays itself.
+
+PIDFILE=/run/zoneui.pid
+
+start() {
+	printf "Starting zoneui: "
+	start-stop-daemon -S -q -b -m -p $PIDFILE -x /bin/sh -- -c \
+		'while true; do /usr/bin/zoneui 2>&1 | logger -t zoneui; sleep 2; done' \
+		&& echo "OK" || echo "FAIL"
+}
+
+stop() {
+	printf "Stopping zoneui: "
+	start-stop-daemon -K -q -p $PIDFILE
+	killall zoneui 2>/dev/null
+	rm -f $PIDFILE
+	echo "OK"
+}
+
+case "$1" in
+	start) start ;;
+	stop) stop ;;
+	restart|reload) stop; sleep 1; start ;;
+	*) echo "Usage: $0 {start|stop|restart}"; exit 1 ;;
+esac
